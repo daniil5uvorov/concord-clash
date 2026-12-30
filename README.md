@@ -41,7 +41,7 @@ The current wizard uses Russian labels. The three profile names are the same in 
 
 ## Managing an existing profile
 
-After setup, open **Services → Concord Clash**. Navigation labels below follow the Russian UI. See the [list editor](docs/routing-lists.png) and [service settings](docs/settings.png).
+After setup, open **Services → Concord Clash**. Navigation labels below follow the Russian UI. See the [list editor](docs/routing-lists.png), [desktop settings](docs/settings.png) and [mobile settings](docs/settings-mobile.png).
 
 - **Списки** creates local domain and IPv4/CIDR lists. Paste one entry per line or import a TXT file. `example.org` includes subdomains. Use `=example.org` for one exact host. Choose a proxy group, an individual outbound, DIRECT or REJECT. Use the MATCH selector for all other traffic. Put exceptions above broader lists.
 - **YAML** shows the same draft. Each local list gets a text file in `/opt/concord-clash/lst/`, a file provider in `rule-providers` and a matching `RULE-SET` in `rules`. The app copies the files into the runtime directory before loading Concord. Changing a route there updates the form. Disabling a list keeps its file and removes the active rule. To migrate v0.1.4 inline `cc-*` domain and IPv4 lists, open **Списки**, review them and click **Сохранить и применить**. Existing keys and actions are retained. For backups, include both `profile.yaml` and `lst/`. Imported providers retain their sources. Edit complex rules and multi-route providers in YAML.

@@ -56,3 +56,9 @@ During the v0.1.5 upgrade test, an active v0.1.4 LAN service left its TPROXY rou
 The signed feed upgrade from v0.1.4 to v0.1.6-r1 ran on OpenWrt 25.12.2 ARM64 with TPROXY active. The stored profile, core binary, mode, build identifier and controller secret retained their SHA-256 checksums. The service restarted with its previous subscription fixture and boot setting.
 
 In LuCI, the test edited the old inline domain list, selected TUN, enabled Fake-IP and disabled traffic recording. After applying, the profile referenced `./lst/cc-domains.txt` and the running configuration used `log-level: silent`. The client received `198.18.0.4` for the test domain and completed an HTTPS request. The traffic collector pipe was absent and the log still contained the same nine lines after another request.
+
+## LuCI v0.1.7
+
+On an OpenWrt 24.10.8 x86-64 VM with the Bootstrap theme, the Chrome test measured a 13 px vertical offset between the recording checkbox and the log level selector before the fix and 0 px afterwards. It checked the four capture modes at viewport widths of 320, 390, 600, 768 and 1280 px, including the expanded Fake-IP and HWID controls. These are browser viewport tests, not physical phone tests.
+
+To reproduce, use a disposable passwordless LuCI VM on localhost with an installed core and a test subscription. Install Chrome and make `playwright-core` available to Node. Run `LUCI_PORT=18089 node tests/settings-layout.cjs`. The test only changes the draft and never applies it.

@@ -688,11 +688,18 @@ return view.extend({
                 el.oninput=()=>update(key)(el.value);
                 return el;
             }
+            function switchField(...args) {
+                const label=toggle(...args);
+                label.querySelector('input').classList.add('cc-switch');
+                return label;
+            }
             const grid=(...nodes)=>E('div',{class:'cc-grid'},nodes);
+            const group=(title,...nodes)=>E('section',{class:'cc-group'},[E('h4',{},title),...nodes]);
             const devices=(await call('interfaces')).split('\n').filter(d=>d && d!=='cc-tun');
-            const deviceBox=E('div');
-            const net=E('div',{class:'cc-lists'});
-            const dns=E('div',{class:'cc-lists'});
+            const deviceBox=E('div',{class:'cc-devices'});
+            const deviceHint=para('');
+            const net=E('div',{class:'cc-stack'});
+            const dns=E('div',{class:'cc-stack'});
             const transport=select([['local','Только на роутере'],['lan','LAN · TPROXY'],['tun','LAN · TUN'],
                 ['mixed','LAN · TCP через TPROXY, UDP через TUN']],s.transport,v=>{
                 s.transport=v;
@@ -708,11 +715,12 @@ return view.extend({
                     update(exclude?'exclude':'iface')([...current].join(','));
                     drawDevices();
                 };
-                deviceBox.replaceChildren(row(
-                    ...(exclude?[toggle('Авто WAN',current.has('@wan'),v=>change('@wan',v))]:[]),
-                    ...devices.map(d=>toggle(d,current.has(d),v=>change(d,v)))),
-                    para(exclude?'Укажите все внешние интерфейсы, которые нужно исключить. Без WAN автоматический режим не запустится.':
-                        (s.iface?'Обрабатываются только отмеченные интерфейсы.':'Автовыбор интерфейса LAN.')));
+                deviceBox.replaceChildren(
+                    E('strong',{},exclude?'Исключённые интерфейсы':'Интерфейсы LAN'),
+                    row(...(exclude?[toggle('Авто WAN',current.has('@wan'),v=>change('@wan',v))]:[]),
+                        ...devices.map(d=>toggle(d,current.has(d),v=>change(d,v)))));
+                deviceHint.textContent=exclude?'Исключите все внешние интерфейсы. Автоматический режим требует WAN.':
+                    (s.iface?'Трафик перехватывается только на отмеченных интерфейсах.':'Если ничего не выбрано, Concord определит интерфейс LAN автоматически.');
             }
             function drawNet() {
                 net.replaceChildren();
@@ -722,14 +730,14 @@ return view.extend({
                     if (!info.tun) net.append(para('Нужен модуль kmod-tun из репозитория прошивки. После установки откройте настройки снова.'),
                         button('Установить kmod-tun',()=>{if (window.confirm('Установить модуль OpenWrt? Черновик настроек будет сброшен.')) return action('install-tun');}));
                 }
-                net.append(field('Входные интерфейсы',select([['include','Только выбранные'],['exclude','Все, кроме выбранных']],
-                    s.exclude?'exclude':'include',v=>{s.iface='';s.exclude=v==='exclude'?'@wan':'';changed();drawDevices();})),deviceBox);
+                net.append(E('div',{class:'cc-interfaces'},[grid(field('Входные интерфейсы',select([['include','Только выбранные'],['exclude','Все, кроме выбранных']],
+                    s.exclude?'exclude':'include',v=>{s.iface='';s.exclude=v==='exclude'?'@wan':'';changed();drawDevices();})),deviceBox),deviceHint]));
                 drawDevices();
             }
             function drawDns() {
                 dns.replaceChildren();
                 if (s.transport==='local') return;
-                dns.append(toggle('Включить Fake-IP для LAN',s.fake,v=>{update('fake')(v);drawDns();}));
+                dns.append(switchField('Включить Fake-IP для LAN',s.fake,v=>{update('fake')(v);drawDns();}));
                 if (!s.fake) return;
                 dns.append(para('Перехват DNS по TCP/UDP 53 для выбранных интерфейсов. Настройки dnsmasq сохраняются. Частный DNS браузера может обходить перехват.'),
                     grid(field('Диапазон Fake-IP',input('range')),field('Фильтр Fake-IP',select([['blacklist','Реальные IP для списка'],['whitelist','Fake-IP только для списка'],['rule','По правилам']],s.dnsMode,v=>{
@@ -739,9 +747,9 @@ return view.extend({
                     }))),
                     field(s.dnsMode==='rule'?'Правила DNS · например MATCH,fake-ip':'Домены фильтра · по одному в строке',multi('dnsFilter')),
                     field('DNS-серверы · по одному в строке',multi('resolvers',2)),
-                    toggle('Перехватывать только диапазон Fake-IP и указанные IP-сети',s.only,v=>{update('only')(v);drawDns();}));
+                    switchField('Перехватывать только диапазон Fake-IP и указанные IP-сети',s.only,v=>{update('only')(v);drawDns();}));
                 if (s.only) dns.append(para('Остальные реальные IP обходят Concord. Удалённые MRS не входят в автосбор.'),
-                    toggle('Добавлять активные локальные IP-списки с маршрутом кроме DIRECT',s.auto,update('auto')),
+                    switchField('Добавлять активные локальные IP-списки с маршрутом кроме DIRECT',s.auto,update('auto')),
                     field('Дополнительные сети · fakeip-whitelist-ipcidr.txt',multi('extra')));
             }
             function linesForRules(text) {
@@ -752,33 +760,35 @@ return view.extend({
             drawNet();drawDns();
             const logLevel=select(['error','warning','info','debug'],s.level==='silent'?'info':s.level,update('level'));
             logLevel.disabled=s.level==='silent';
-            const fields=[
-                grid(field('Перехват трафика',transport),field('Режим маршрутизации',select([['rule','По правилам'],['global','Глобальный'],['direct','Напрямую']],m.mode,v=>{m.mode=v;changed();}))),
-                net,dns,
-                E('h4',{},'Журнал и служба'),
-                grid(toggle('Записывать трафик',s.level!=='silent',v=>{logLevel.disabled=!v;update('level')(v?logLevel.value:'silent');}),
-                    field('Уровень журнала',logLevel)),
-                para('При выключении новые записи трафика не собираются. Системные ошибки службы доступны в logread.'),
-                toggle('Запускать при загрузке роутера',s.boot,update('boot')),
-                toggle('Определять домены по TLS и HTTP',s.sniff,update('sniff')),
-                toggle('Блокировать QUIC · UDP/443 в режиме правил',s.quic,update('quic')),
-                toggle('Параллельное подключение TCP',s.concurrent,update('concurrent')),
-                toggle('Единый замер задержки',s.delay,update('delay')),
-                toggle('Хранить кэш подписок и правил на флеш-памяти вместо RAM',s.persist,update('persist'))
-            ];
-            if (m.url) fields.push(field('Обновление подписки · секунды',input('interval','number')));
+            const logging=group('Журнал',
+                E('div',{class:'cc-log-options'},[
+                    switchField('Записывать трафик',s.level!=='silent',v=>{logLevel.disabled=!v;update('level')(v?logLevel.value:'silent');}),
+                    field('Уровень журнала',logLevel)]),
+                para('Ошибки службы доступны в logread даже при выключенной записи трафика.'));
+            const service=group('Служба и соединения',
+                switchField('Запускать при загрузке роутера',s.boot,update('boot')),
+                switchField('Определять домены по TLS и HTTP',s.sniff,update('sniff')),
+                switchField('Блокировать QUIC (UDP/443) в режиме «По правилам»',s.quic,update('quic')),
+                switchField('Параллельное подключение TCP',s.concurrent,update('concurrent')),
+                switchField('Единый замер задержки',s.delay,update('delay')));
+            const providers=group('Подписки и правила',
+                switchField('Хранить кэш подписок и правил на флеш-памяти',s.persist,update('persist')));
+            if (m.url) providers.append(field('Обновление подписки · секунды',input('interval','number')));
             if (m.providers) {
-                const options=E('div');
+                const options=E('div',{class:'cc-stack'});
                 function showHeaders() {
                     options.replaceChildren();
                     if (s.hwid) options.append(grid(field('User-Agent',input('agent')),field('ОС устройства',input('os'))));
                 }
                 m.device=JSON.parse(await call('identity'));
-                fields.push(toggle('Отправлять HWID в HTTP-подписках',s.hwid,v=>{update('hwid')(v);showHeaders();}),
+                providers.append(switchField('Отправлять HWID в HTTP-подписках',s.hwid,v=>{update('hwid')(v);showHeaders();}),
                     para('При включении каждому HTTP-провайдеру передаются идентификатор устройства, модель и версия ОС.'),options);
                 showHeaders();
             }
-            show('Настройки',...fields,footer());
+            show('Настройки',E('div',{class:'cc-settings'},[
+                grid(field('Перехват трафика',transport),field('Режим маршрутизации',select([['rule','По правилам'],['global','Глобальный'],['direct','Напрямую']],m.mode,v=>{m.mode=v;changed();}))),
+                net,dns,logging,service,providers
+            ]),footer());
         }
         async function journal() {
             const pre=E('pre',{class:'cc-log',role:'log'});
@@ -902,9 +912,57 @@ return view.extend({
         }
         root.append(E('style',{},[
             '.cc-nav{display:flex;flex-wrap:wrap;gap:0 12px;margin:0 0 16px;border-bottom:1px solid #8795a450}.cc-nav:empty{display:none}.cc .cc-tab{background:none;color:inherit;box-shadow:none;border:0;border-bottom:3px solid transparent;cursor:pointer;font:inherit;padding:10px 6px;border-radius:0}.cc .cc-tab:hover,.cc .cc-current{border-bottom-color:#287ddd!important;color:#287ddd;font-weight:600}',
-            '.cc-list,.cc-field,.cc-lists{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}.cc-list{padding:16px 0;border-top:1px solid #8795a450}.cc-list-head,.cc-grid{display:grid;align-items:center;gap:12px;grid-template-columns:minmax(0,1fr) minmax(140px,1fr) auto auto}.cc-grid{grid-template-columns:repeat(auto-fit,minmax(min(200px,100%),1fr))}.cc-list-head p{opacity:.75;font-size:.92em}.cc .cc-field{cursor:default;margin:0}.cc-list-head strong{overflow-wrap:anywhere}',
+            '.cc-list,.cc-field,.cc-lists{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}.cc-list{padding:16px 0;border-top:1px solid #8795a450}.cc-list-head{display:grid;align-items:center;gap:12px;grid-template-columns:minmax(0,1fr) minmax(140px,1fr) auto auto}.cc-list-head p{opacity:.75;font-size:.92em}.cc .cc-field{cursor:default;margin:0}.cc-list-head strong{overflow-wrap:anywhere}',
             '.cc .cc-field input,.cc .cc-field textarea,.cc .cc-panel select{width:100%;min-width:0;max-width:100%;box-sizing:border-box}.cc textarea{font:14px/1.6 monospace;padding:10px;resize:vertical}.cc .cc-pending{font-size:.92em}.cc .cc-upx{margin:0}.cc .cc-log{max-height:55vh;font:13px/1.5 monospace;padding:12px;background:#101b28;color:#e3eefc}.cc .cc-row input{min-width:0;max-width:100%}@media(max-width:720px){.cc-list-head{grid-template-columns:minmax(0,1fr) auto}.cc-list-head select{grid-row:2;grid-column:1/-1}.cc-nav{gap:0 5px}.cc .cc-tab{padding:10px 4px}}',
 
+            `
+            .cc-settings,.cc-stack,.cc-group,.cc-devices,.cc-interfaces {
+                display:grid; grid-template-columns:minmax(0,1fr); gap:14px
+            }
+            .cc-stack:empty {display:none}
+            .cc-settings {container-type:inline-size}
+            .cc-settings .cc-field,.cc-devices,.cc-interfaces {gap:6px}
+            .cc-settings .cc-grid,.cc-log-options {
+                display:grid; grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));
+                align-items:end; gap:12px 20px
+            }
+            .cc-log-options {align-items:center}
+            .cc-log-options .cc-field {grid-template-columns:auto minmax(0,1fr); align-items:center; gap:12px}
+            .cc-settings .cc-group {gap:8px; margin:4px 0 0; padding:16px 0 0; border-top:1px solid #8795a450}
+            .cc-settings .cc-group h4 {margin:0 0 4px; line-height:1.35; font-size:1.16em; font-weight:600}
+            .cc .cc-settings p {font-size:.94em; line-height:1.45; opacity:.78; overflow-wrap:anywhere}
+            .cc-settings .cc-field strong,.cc-devices strong {line-height:1.4; font-weight:600}
+            .cc .cc-settings select,.cc .cc-settings .cc-field input {min-height:34px; margin:0}
+            .cc-settings .cc-devices .cc-row {min-height:34px; gap:6px 18px}
+            .cc-settings .cc-upx {
+                min-height:28px; line-height:1.4; gap:10px; display:flex;
+                align-items:center; min-width:0; white-space:normal
+            }
+            .cc .cc-settings .cc-upx input {margin:0; flex:none}
+            .cc .cc-settings input:focus-visible {outline:2px solid #287ddd; outline-offset:3px}
+            @media (forced-colors:none) {
+                .cc .cc-settings input.cc-switch {
+                    appearance:none; -webkit-appearance:none; display:inline-block; cursor:pointer;
+                    width:32px; height:18px; border:0; border-radius:12px; padding:0; box-shadow:none;
+                    background:radial-gradient(circle at 9px 50%,white 6px,transparent 7px) #788593
+                }
+                .cc .cc-settings input.cc-switch:checked {
+                    background:radial-gradient(circle at 23px 50%,white 6px,transparent 7px) #2375cc
+                }
+                /* Bootstrap paints its own checkbox and tick on these pseudo-elements. */
+                .cc .cc-settings input.cc-switch::before,.cc .cc-settings input.cc-switch::after {content:none}
+            }
+            @container (max-width:510px) {
+                .cc-settings .cc-upx {min-height:36px}
+                .cc-settings .cc-field strong {white-space:normal}
+                .cc-settings .cc-devices .cc-row {gap:4px 16px}
+                .cc-settings .cc-log-options {gap:6px}
+            }
+            @media (max-width:480px) {
+                .cc .cc-nav {gap:0}
+                .cc .cc-nav .cc-tab {flex:1 0 24%; padding:11px 2px; min-width:max-content}
+            }
+            `,
             '.cc{max-width:900px;margin:12px auto}.cc-head,.cc-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.cc-head{justify-content:space-between;margin-bottom:16px}',
             '.cc-panel{border:1px solid #8795a452;border-radius:12px;padding:clamp(14px,3vw,26px);display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}',
             '.cc h2,.cc h3,.cc p{margin:0}.cc p{line-height:1.55}.cc-on,.cc-off{padding:7px 12px;border-radius:18px;background:#8194aa20}.cc-on{background:#13976e20;color:#10956c}',
