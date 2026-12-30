@@ -1,211 +1,82 @@
-📖 Read this in other languages:
-- [Русский](README.ru.md)
+# concord-clash
 
-> **Active development is now in [SSClash-Go](https://github.com/zerolabnet/SSClash-Go).**  
-> For new deployments, use the Go edition (single static binary, embedded web UI, same `/opt/clash` layout and feature set).  
-> This repository is the legacy **LuCI app** (`luci-app-ssclash`) for OpenWrt; it still gets maintenance releases, but new features ship in SSClash-Go.
+Форк [SSClash 4.7.1](https://github.com/zerolabnet/SSClash/tree/4ee3075) для LuCI. Внутри работает [Concord](https://github.com/concord-net/concord/tree/75f4014f32e149732979cf167485820199263400), закреплённый во FlClash на момент разработки. [Скачать пакеты LuCI](https://github.com/daniil5uvorov/concord-clash/releases) · [Скачать ядра](https://github.com/daniil5uvorov/concord-openwrt/releases)
 
-<p align="center">
- <img src=".github/assets/images/logos/SSClash.png" width="200">
-</p>
+В релизных пакетах доступны автоматический выбор ядра и переход в MetaCubeXD. Для установки с телефона, Windows, macOS или Linux достаточно браузера. Интернет для скачивания ядра нужен самому роутеру.
 
-<h3 align="center">Here's the step-by-step process for installing and configuring SSClash on your OpenWrt router</h3>
+## Первая установка
 
-# Setup Guide
+1. Откройте **Система → Пакеты** в LuCI и обновите списки. В OpenWrt 24.10 загрузите IPK, в 25.12 загрузите APK. Это локальные пакеты без подписи репозитория OpenWrt. Сверьте SHA256SUMS перед установкой. Зависимости устанавливаются из репозитория прошивки. Для APK при ручной установке потребуется разрешить неподписанный локальный пакет.
+2. Выберите один вариант. Универсальный пакет с суффиксом `all` или `noarch` содержит мастер и MetaCubeXD. Пакет с суффиксом `aarch64_generic`, `aarch64_cortex-a53`, `aarch64_cortex-a72`, `aarch64_cortex-a76` или `x86_64` содержит ещё и сжатое ядро с VLESS, VMess, Trojan, Shadowsocks и Hysteria 2. Для готового пакета суффикс должен совпасть с DISTRIB_ARCH прошивки. Если не уверены в суффиксе, используйте универсальный пакет.
+3. Откройте **Сервисы → Concord Clash**. Если ядро уже есть, переходите к настройке профиля. Иначе нажмите **Выбрать протоколы**, отметьте нужные исходящие протоколы и нажмите **Получить ядро**. Мастер определит архитектуру прошивки и покажет размер и фактический состав самого маленького подходящего файла. Можно закрыть страницу и вернуться позже.
+4. Вставьте HTTPS-ссылку на подписку Clash или отредактируйте доверенный YAML. Мастер сам добавляет `external-controller`, `external-ui`, `secret`, `allow-lan`, `mixed-port` и `tproxy-port`. Удалите их из импортируемого YAML. Профиль DIRECT в редакторе служит для проверки запуска, весь трафик в нём идёт напрямую.
+5. Сначала выберите локальный прокси. Нажмите **Проверить и запустить**, затем **Открыть MetaCubeXD**. Убедитесь, что группа Proxy содержит нужные узлы. Для всей сети выберите **Изменить профиль → Устройства LAN**. Запуск включает автозагрузку, остановка её выключает.
 
-# Autoinstall script
+LuCI требует прав администратора. Установка пакета сама не включает перехват. Не запускайте одновременно с другими прокси на тех же портах. Статус показывает свободное место в разделе установки. При смене ядра нужны свободное место под весь новый файл и ещё 1 МиБ. Распакованная панель занимает около 8 МиБ в RAM. Для самого процесса и рабочих данных также нужна память. UPX экономит flash, на слабом устройстве проверьте запуск без сжатия, если ядро перезапускается.
 
-Installs or updates all dependencies, luci-app-ssclash and Mihomo core.
+## Выбор ядра
 
-```bash
-wget --no-proxy -qO- https://github.com/zerolabnet/SSClash/raw/refs/heads/main/install-ssclash.sh | ash
+В [concord-openwrt](https://github.com/daniil5uvorov/concord-openwrt) собираются 20 отдельных протоколов и три набора popular, extended и full. Для ARM64 и x86-64 предусмотрены обычный и UPX-вариант. Если выбрано несколько протоколов, мастер может предложить набор с дополнительными протоколами. Ссылки, размеры и SHA-256 закреплены в каталоге внутри пакета, обновление списка происходит при обновлении LuCI. При установке вручную из исходников без каталога нужен свой сборщик.
+
+[Мастер на телефоне](docs/wizard-mobile.png) · [Проверки на OpenWrt](docs/verification.md)
+
+## Необязательный сборщик на компьютере
+
+Чтобы оставить в ядре ровно выбранные протоколы, снимите флажок **Готовая сборка из GitHub Releases** и укажите код своего сборщика.
+
+На Mac с подготовленным локальным окружением откройте **start-builder.command** двойным щелчком. Скрипт использует нативные Rust и Zig на Mac и уже собранные ядра из .work. В свежем клоне он переключится на Docker.
+
+В локальной сети под Linux или macOS с Docker Compose запустите из каталога проекта
+
+```sh
+./start-builder.sh
 ```
 
-# Manual install
+Скопируйте всю строку после `LuCI: ` в мастер. Компьютер должен оставаться доступен до конца установки. Если автопоиск адреса выбрал VPN, укажите свой LAN-адрес явно через `LISTEN_IP=192.168.1.5 ./start-builder.sh`. Первая компиляция требует нескольких гигабайт места, интернета и времени. Сборщик обрабатывает один заказ за раз. Ядро работает автономно после установки. Команда `docker compose down` останавливает сборщик, ключи и кэш остаются в томе worker.
 
-## Step 1: Update Package List
+В Windows с Docker Desktop в PowerShell задайте локальный IP своего компьютера и запустите Compose
 
-Update the package list to ensure you have the latest available versions.
-
-For **OpenWrt >= 25** (apk):
-
-```bash
-apk update
+```powershell
+$env:LISTEN_IP = '192.168.1.5'
+$env:PUBLIC_URL = "http://$($env:LISTEN_IP):8787"
+docker compose up --build
 ```
 
-For **OpenWrt < 25** (opkg):
+Для своей VPS запустите `PUBLIC_URL=https://build.example.org docker compose up --build` и настройте HTTPS reverse proxy на 127.0.0.1:8787. Ограничьте доступ и частоту запросов, отключите запись путей в журналы. Токен в пути даёт доступ к ресурсоёмким операциям. Не публикуйте его. HTTP используйте только в доверенной LAN. Сборщик с произвольным выполнением команд недоступен через API. Принимаются только разрешённые параметры. Передавать код подключения нужно по доверенному каналу, поскольку код включает открытый ключ для проверки бинарников, которые будут работать от root. Внешнего публичного сервиса у этой версии нет.
 
-```bash
-opkg update
+Предварительно заполнить кэш можно той же программой
+
+```sh
+docker compose run --rm builder python3 -m builder.core aarch64 hysteria2,ss,trojan,vless,vmess upx
+docker compose run --rm builder python3 -m builder.core x86_64 vless raw
 ```
 
-## Step 2: Install Required Packages
+Выполняйте эти команды при остановленном сервере сборки. После наполнения кэша режим `CACHE_ONLY=1` запрещает компиляцию новых сочетаний. В рамках одной версии кэш индексируется по CPU, отсортированному набору протоколов и сжатию. При изменении рецепта обновите schema в builder/core.py, packaging/package.py и usr/libexec/concord-clash.
 
-In general, package managers resolve dependencies automatically when you install from a package repository. In this guide, we use manual installation from GitHub Releases, and required dependencies are:
+## Что поддерживается
 
-- `coreutils-base64` – for scripts that use Base64;
-- `kmod-tun` – for TUN mode;
-- the appropriate transparent proxy module depending on your firewall stack:
-  - `kmod-nft-tproxy` for **firewall4 / nftables**;
-  - `iptables-mod-tproxy` for **firewall3 / iptables**.
+- Статический Linux musl для ARM64 и x86-64. Сверяются DISTRIB_ARCH и заголовок ELF у BusyBox, затем сверяется файл ядра. При несовпадении установка прерывается. ARMv7, MIPS и 32-битные системы пока недоступны.
+- В сборочной копии Concord ограничиваются список доступных исходящих протоколов и фабрика их создания. Остальное удаляет LTO. Общие библиотеки и серверные реализации могут остаться. Это не изоляция протоколов и не гарантия определённого размера. В логах Cargo ожидаемы предупреждения о неиспользуемом коде. EasyTier и Tailscale требуют дополнительных библиотек и исключены из выбора.
+- Сборщик получает архитектуру, протоколы и тип упаковки. Профиль, ключ API и адрес подписки остаются на роутере. У частного сборщика проверяется подпись usign. Для всех установок проверяются соответствие запросу, размер, SHA-256, ELF и результат проверки конфигурации Concord. Предыдущий файл сохраняется до проверки запуска работающего сервиса. Не все ошибки удалённой подписки видны во время проверки YAML.
+- Режим LAN охватывает публичные адреса IPv4 с интерфейса `lan` через nftables TPROXY, TCP и UDP, кроме портов 53, 67, 68. DNS, IPv6, частные адреса и трафик самого роутера идут как обычно. Нужны fw4, ip-full, kmod-nft-tproxy, свободные приоритет 10521 и таблица 52201. Отдельная таблица nft называется `ip concord_clash`. При штатной остановке перехват удаляется. Режим не обеспечивает блокировку выхода напрямую при сбоях. Сложные режимы SSClash, TUN, iptables и отдельный редактор списков в первую версию не вошли.
+- Панель [MetaCubeXD v1.281.1](https://github.com/MetaCubeX/metacubexd/tree/6691dd6aedb5b1afb7b881308538a5be623c70d2) поставляется как статический архив. Скрипт packaging/ui.sh воспроизводит его из gh-pages. Concord запускается в standalone-режиме с рабочим каталогом /tmp/concord-clash и реальной подпапкой ui. Постоянные данные хранятся в /opt/concord-clash. После перезагрузки кэш подписок, геоданные и изменения контроллера в RAM теряются. Сохраните нужные изменения в профиле LuCI.
+- Панель доступна по HTTP на IPv4 интерфейса LAN, порт 9090, путь /ui/. Файлы панели общедоступны в этой сети. API требует случайный ключ, передаваемый панели во фрагменте ссылки. Используйте только в доверенной сети, не открывайте порт на WAN и не пересылайте ссылки из адресной строки. Для управления ядром используйте LuCI. Установка новых протоколов и обновления Mihomo из панели не поддерживаются.
 
-Only if you are installing packages manually (`.apk`/`.ipk`) or building a custom image and dependencies are missing, you can install the transparent proxy modules manually:
+## Сборка пакетов и проверки
 
-```bash
-# For nftables (firewall4) on OpenWrt >= 25:
-apk add kmod-nft-tproxy
+Для публикации скачайте `catalog.txt` из проверенного релиза ядра в `luci-app-concord-clash/rootfs/opt/concord-clash/catalog` и зафиксируйте файл. Тег приложения `vX.Y.Z` собирает IPK и APK, сверяет встроенные ядра с этим каталогом и публикует пакеты в Releases. Ручной запуск Actions собирает те же файлы без публикации.
 
-# For nftables (firewall4) on older OpenWrt:
-opkg install kmod-nft-tproxy
+Для SDK OpenWrt скопируйте luci-app-concord-clash в package/ и выполните `make defconfig`, затем `make package/luci-app-concord-clash/compile V=s`. Для локальной упаковки без SDK используйте Python 3 и для APK также apk-tools 3 с mkpkg внутри отдельного Linux-контейнера, как в .github/workflows/build.yml.
 
-# For iptables (firewall3, OpenWrt < 22.03.x):
-opkg install iptables-mod-tproxy
+```sh
+python3 packaging/package.py ipk
+python3 packaging/package.py apk
+python3 packaging/package.py ipk --arch x86_64 --starter .work/v1-75f4014f32e1/x86_64/hysteria2,ss,trojan,vless,vmess/upx
+python3 -m unittest discover tests
+node tests/ui.cjs
+sh tests/arch.sh
 ```
 
-## Step 3: Download and Install `luci-app-ssclash` Package
+В каталоге dist появляются файлы для установки. Скрипты tests/openwrt.sh и tests/selected.sh запускаются только в одноразовой VM с готовым ядром. Первый заменяет тестовый профиль, запускает и останавливает службу. Проверка tests/reject-artifacts.sh требует отдельного тестового сборщика и VM.
 
-Download the SSClash package and install it.
-
-```bash
-# OpenWrt >= 25:
-curl -L https://github.com/zerolabnet/ssclash/releases/download/v4.7.1/luci-app-ssclash-4.7.1-r1.apk -o /tmp/luci-app-ssclash-4.7.1-r1.apk
-apk add --allow-untrusted /tmp/luci-app-ssclash-4.7.1-r1.apk
-
-# OpenWrt < 25:
-curl -L https://github.com/zerolabnet/ssclash/releases/download/v4.7.1/luci-app-ssclash_4.7.1-r1_all.ipk -o /tmp/luci-app-ssclash_4.7.1-r1_all.ipk
-opkg install /tmp/luci-app-ssclash_4.7.1-r1_all.ipk
-
-rm /tmp/*.ipk /tmp/*.apk
-```
-
-## Step 4: Automatic Mihomo Kernel Management
-
-Go to **Settings** → **Mihomo Kernel Management** and click **Download Latest Kernel**. The system will:
-
-- Automatically detect your router's architecture
-- Download the latest compatible Mihomo kernel
-- Install and configure it properly
-- Show kernel status and version information
-
-**Important:** Restart the Clash service after kernel installation.
-
-### Manual Kernel Installation (Optional)
-
-If you prefer manual installation, navigate to the `bin` directory and download the Clash.Meta Kernel:
-
-```bash
-cd /opt/clash/bin
-```
-
-For **amd64** architecture:
-
-```bash
-curl -L https://github.com/MetaCubeX/mihomo/releases/download/v1.19.27/mihomo-linux-amd64-compatible-v1.19.27.gz -o clash.gz
-```
-
-For **arm64** architecture:
-
-```bash
-curl -L https://github.com/MetaCubeX/mihomo/releases/download/v1.19.27/mihomo-linux-arm64-v1.19.27.gz -o clash.gz
-```
-
-For **mipsel_24kc** architecture:
-
-```bash
-curl -L https://github.com/MetaCubeX/mihomo/releases/download/v1.19.27/mihomo-linux-mipsle-softfloat-v1.19.27.gz -o clash.gz
-```
-
-Need a different architecture? Visit the [MetaCubeX Release Page](https://github.com/MetaCubeX/mihomo/releases) and choose the one that matches your device.
-
-Decompress and make executable:
-
-```bash
-gunzip clash.gz
-chmod +x clash
-```
-
-## Step 5: Configure Interface Processing Mode
-
-SSClash offers two interface processing modes:
-
-### Exclude Mode (Universal approach) - **Recommended for most users**
-
-- **Default mode** that processes traffic from ALL interfaces except selected ones
-- Automatically detects and excludes WAN interface
-- Simple to configure - just select interfaces to bypass proxy
-- Best for typical home router setups
-
-### Explicit Mode (Precise control) - **For advanced users**
-
-- Processes traffic ONLY from selected interfaces
-- More secure but requires manual configuration
-- Automatically detects LAN bridge when enabled
-- Ideal for complex network setups requiring precise control
-
-### Additional Settings:
-
-- **Block QUIC traffic**: Blocks UDP port 443 to improve proxy effectiveness for services like YouTube
-- **Store rules and proxy providers in RAM**: rulesets and proxy-providers directories are placed on tmpfs to extend the lifespan of the NAND chip
-- **Add HWID headers to subscriptions**: Automatically adds HWID headers to proxy-providers (Remnawave compatibility)
-
-<p align="center">
- <img src=".github/assets/images/screenshots/scr-01.png" width="100%">
-</p>
-
-## Step 6: Clash Configuration Management
-
-Edit your Clash configuration with the built-in editor featuring:
-
-- **Syntax highlighting** for YAML files
-- **Live service control** (Start/Stop/Restart)
-- **Service status indicator**
-
-<p align="center">
- <img src=".github/assets/images/screenshots/scr-02.png" width="100%">
-</p>
-
-## Step 7: Local Rulesets Management
-
-Create and manage local rule files for use with `rule-providers`:
-
-- **Create custom rule lists** with validation
-- **Organized file management** with collapsible sections
-
-<p align="center">
- <img src=".github/assets/images/screenshots/scr-03.png" width="100%">
-</p>
-
-## Step 8: Real-time Log Monitoring
-
-Monitor Clash activity with the integrated log viewer:
-
-- **Real-time log streaming** with automatic updates
-- **Filtered display** showing only Clash-related entries
-- **Color-coded log levels** and daemon identification
-- **Auto-scroll** to latest entries
-
-<p align="center">
- <img src=".github/assets/images/screenshots/scr-04.png" width="100%">
-</p>
-
-## Step 9: Dashboard Access
-
-Access the Clash dashboard directly from the LuCI interface with automatic configuration detection.
-
-<p align="center">
- <img src=".github/assets/images/screenshots/scr-05.png" width="100%">
-</p>
-
-# Remove Clash
-
-To remove Clash completely:
-
-```bash
-# OpenWrt >= 25:
-apk del luci-app-ssclash
-
-# OpenWrt < 25:
-opkg remove luci-app-ssclash
-
-rm -rf /opt/clash
-```
+Исходный форк SSClash распространяется по GPLv2, MetaCubeXD по MIT, ядро Concord по GPLv3 или более поздней версии. Перед распространением готовых бинарников приложите лицензии, уведомления зависимостей и соответствующие исходники с рецептом сборки. Изменения ядра выполняются скриптом builder/core.py над зафиксированной версией.

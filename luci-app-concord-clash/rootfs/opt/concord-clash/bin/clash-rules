@@ -1,0 +1,48 @@
+#!/bin/sh
+# SSClash explicit LAN mode, IPv4 TPROXY. Keep the router and private
+# destinations outside interception. Never flush another app's tables.
+set -eu
+cd /tmp/concord-clash || exit 0
+mark=0xcc01
+table=52201
+pref=10521
+readonly RESERVED_NETWORKS="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.2.0/24 192.88.99.0/24 192.168.0.0/16 198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4 255.255.255.255/32"
+
+stop() {
+    [ -f rules.active ] || return 0
+    nft delete table ip concord_clash 2>/dev/null || true
+    ip -4 rule del pref "$pref" fwmark "$mark" lookup "$table" 2>/dev/null || true
+    ip -4 route del local default dev lo table "$table" 2>/dev/null || true
+    rm -f rules.active
+}
+
+case "$1" in
+  stop) stop; exit 0 ;;
+  start) stop ;;
+  *) exit 2 ;;
+esac
+dev=$(ubus call network.interface.lan status | jsonfilter -e '@.l3_device')
+case "$dev" in ''|*[!0-9a-zA-Z_.-]*) exit 1 ;; esac
+! nft list table ip concord_clash >/dev/null 2>&1 || exit 1
+if ip -4 rule | grep -q "^$pref:" || ip -4 route show table "$table" 2>/dev/null | grep -q .; then
+    echo "Policy routing table or priority in use" >&2
+    exit 1
+fi
+touch rules.active
+trap stop EXIT
+ip -4 route add local default dev lo table "$table"
+ip -4 rule add pref "$pref" fwmark "$mark" lookup "$table"
+nft -f - <<NFT
+table ip concord_clash {
+    chain proxy {
+        type filter hook prerouting priority mangle; policy accept;
+        iifname != "$dev" return
+        fib daddr type local return
+        ip daddr { $(echo "$RESERVED_NETWORKS" | tr ' ' ',') } return
+        meta l4proto { tcp, udp } th dport { 53, 67, 68 } return
+        meta l4proto tcp counter tproxy to 127.0.0.1:7894 meta mark set $mark accept
+        meta l4proto udp counter tproxy to 127.0.0.1:7894 meta mark set $mark accept
+    }
+}
+NFT
+trap - EXIT

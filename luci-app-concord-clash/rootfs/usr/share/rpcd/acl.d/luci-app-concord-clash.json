@@ -1,0 +1,25 @@
+{
+  "luci-app-concord-clash": {
+    "description": "Administer Concord Clash, including trusted core installation",
+    "read": {
+      "file": {
+        "/opt/concord-clash/catalog": ["read"],
+        "/opt/concord-clash/build": ["read"],
+        "/opt/concord-clash/mode": ["read"],
+        "/usr/libexec/concord-clash status": ["exec"]
+      },
+      "ubus": { "file": ["read", "exec"] }
+    },
+    "write": {
+      "file": {
+        "/opt/concord-clash/profile.yaml": ["read"],
+        "/opt/concord-clash/secret": ["read"],
+        "/opt/concord-clash/builder": ["read"],
+        "/opt/concord-clash/profile.tmp": ["write"],
+        "/opt/concord-clash/builder.tmp": ["write"],
+        "/usr/libexec/concord-clash": ["exec"]
+      },
+      "ubus": { "file": ["read", "write", "exec"] }
+    }
+  }
+}

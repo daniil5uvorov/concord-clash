@@ -1,0 +1,7 @@
+#!/bin/sh
+[ -z "$IPKG_INSTROOT" ] || exit 0
+chmod 700 /opt/concord-clash
+rm -f /tmp/luci-indexcache*
+rm -rf /tmp/luci-modulecache
+/etc/init.d/rpcd reload
+exit 0

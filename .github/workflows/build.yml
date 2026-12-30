@@ -1,144 +1,78 @@
-name: build
+name: LuCI for OpenWrt
 on:
+  pull_request:
   push:
-    branches:
-      - master
+    branches: [main]
+    tags: ['v*']
   workflow_dispatch:
-    inputs:
-      release-tag:
-        description: 'Release Tag (v1.x.x)'
-        required: true
-        type: string
-
+permissions:
+  contents: read
 jobs:
-  release:
-    name: Build and Release
-    runs-on: ubuntu-22.04
-    strategy:
-      matrix:
-        include:
-          - version: "24.10.2"
-            pkg_format: "ipk"
-            arch: "x86/64"
-          - version: "25.12.0-rc2"
-            pkg_format: "apk"
-            arch: "x86/64"
-    
-    env:
-      PACKAGE_NAME: luci-app-ssclash
-      SDK_URL_PATH: https://downloads.openwrt.org/releases/${{ matrix.version }}/targets/${{ matrix.arch }}/
-      SDK_NAME: -sdk-
-      
+  checks:
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      
-      - name: Install Dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -yq gettext libncurses5-dev rsync xsltproc build-essential gawk unzip
-          
-      - name: Create Directories
-        run: |
-          echo "SDK_DL_DIR=$(mktemp -d)" >> $GITHUB_ENV
-          echo "SDK_HOME=$(mktemp -d)" >> $GITHUB_ENV
-          
-      - name: Prepare Build Environment
-        run: |
-          set -euo pipefail
-          cd "$SDK_DL_DIR"
-          if ! ( wget -q -O - "$SDK_URL_PATH/sha256sums" | grep -- "$SDK_NAME" > sha256sums.small 2>/dev/null ) ; then
-            echo "Can not find ${SDK_NAME} file in sha256sums."
-            exit 1
-          fi
-          SDK_FILE="$(cut -d' ' -f2 < sha256sums.small | sed 's/*//g')"
-          wget -q -O "$SDK_FILE" "$SDK_URL_PATH/$SDK_FILE"
-          if ! sha256sum -c ./sha256sums.small >/dev/null 2>&1 ; then
-            echo "SDK can not be verified!"
-            exit 1
-          fi
-          tar --zstd -xf "$SDK_DL_DIR/$SDK_FILE" -C "$SDK_HOME" --strip=1
-          
-      - name: Build Packages
-        run: |
-          set -euo pipefail
-          cd "$SDK_HOME"
-          ./scripts/feeds update > /dev/null 2>&1
-          ./scripts/feeds install -a > /dev/null 2>&1
-          ln -s "${{ github.workspace }}/luci-app-ssclash" "package/$PACKAGE_NAME"
-          make defconfig > /dev/null 2>&1
-          make package/${PACKAGE_NAME}/compile V=s
-          
-          # Find and copy all packages (handles both naming conventions)
-          find "$SDK_HOME/bin" -type f \( -name "${PACKAGE_NAME}_*.${{ matrix.pkg_format }}" -o -name "${PACKAGE_NAME}-*.${{ matrix.pkg_format }}" \) \
-           -exec cp -v -f {} "${{ github.workspace }}" \;
-          
-          # List copied files
-          echo "Copied packages:"
-          ls -lah "${{ github.workspace }}"/*.${{ matrix.pkg_format }}
-           
-      - name: Generate Release Notes
-        run: |
-          set -euo pipefail
-          echo "## Release ${{ github.event.inputs.release-tag }}" > release_notes_${{ matrix.version }}.md
-          echo "" >> release_notes_${{ matrix.version }}.md
-          echo "### OpenWrt ${{ matrix.version }} - ${{ matrix.pkg_format }} packages" >> release_notes_${{ matrix.version }}.md
-          echo "- Built with OpenWrt SDK ${{ matrix.version }}" >> release_notes_${{ matrix.version }}.md
-          echo "- Package format: ${{ matrix.pkg_format }}" >> release_notes_${{ matrix.version }}.md
-          echo "- Build date: $(date)" >> release_notes_${{ matrix.version }}.md
-          
-      - name: Upload Build Artifacts
-        uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v7
         with:
-          name: packages-${{ matrix.version }}-${{ matrix.pkg_format }}
-          path: "*.${{ matrix.pkg_format }}"
+          persist-credentials: false
+      - run: |
+          python3 -m unittest discover tests
+          node tests/ui.cjs
+          sh tests/arch.sh
+          docker compose config -q
+          python3 packaging/package.py ipk
+          docker run --rm -v "$PWD:/src" -w /src alpine:3.23 sh -ec '
+            apk add --no-cache python3 apk-tools-static
+            APK=/sbin/apk.static python3 packaging/package.py apk
+          '
+  package:
+    needs: checks
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - env:
+          TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v0.0.0' }}
+        run: |
+          export PACKAGE_VERSION="${TAG#v}"
+          python3 packaging/release.py ipk
+          docker run --rm -e PACKAGE_VERSION -v "$PWD:/src" -w /src alpine:3.23 sh -ec '
+            apk add --no-cache python3 curl apk-tools-static
+            APK=/sbin/apk.static python3 packaging/release.py apk
+          '
+          cp LICENSE dist/LICENSE-LuCI
+          tar -xOzf luci-app-concord-clash/rootfs/opt/concord-clash/ui.tar.gz ui/LICENSE >dist/LICENSE-MetaCubeXD
+          tag=$(awk 'NR==1 {split($6,a,"/");print a[8]}' luci-app-concord-clash/rootfs/opt/concord-clash/catalog)
+          url="https://github.com/daniil5uvorov/concord-openwrt/releases/download/$tag"
+          for file in LICENSE THIRD_PARTY_NOTICES.md concord-source.tar.gz core.py; do
+            curl -fsSL --retry 4 "$url/$file" -o "dist/$file"
+          done
+          cd dist
+          test "$(ls -1 *.ipk | wc -l)" = 6
+          test "$(ls -1 *.apk | wc -l)" = 6
+          sha256sum * >SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: luci-release
+          path: dist/
           retention-days: 1
-          
-  create-release:
-    name: Create Release
-    needs: release
-    runs-on: ubuntu-22.04
-    if: github.event_name == 'workflow_dispatch'
-    
+          if-no-files-found: error
+  publish:
+    needs: package
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      
-      - name: Download all artifacts
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          path: artifacts
-          
-      - name: Prepare release files
+          name: luci-release
+          path: dist
+      - env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          mkdir -p release_files
-          find artifacts -type f \( -name "*.ipk" -o -name "*.apk" \) -exec cp {} release_files/ \;
-          ls -lah release_files/
-          
-      - name: Generate Combined Release Notes
-        run: |
-          set -euo pipefail
-          git fetch --tags --force
-          current_tag="${{ github.event.inputs.release-tag }}"
-          previous_tag="$(git tag --sort=-creatordate | grep -v -F "$current_tag" | head -n 1 || true)"
-          if [ -n "$previous_tag" ]; then
-            commit_subjects="$(git log --no-merges --pretty=format:'%s' "${previous_tag}..HEAD")"
-          else
-            commit_subjects="$(git log --no-merges --pretty=format:'%s')"
-          fi
-
-          echo "## Release ${{ github.event.inputs.release-tag }}" > release_notes.md
-          if [ -n "$commit_subjects" ]; then
-            echo "" >> release_notes.md
-            printf '%s\n' "$commit_subjects" >> release_notes.md
-          fi
-          
-      - name: Release and Upload Assets
-        uses: softprops/action-gh-release@v2
-        with:
-          files: release_files/*
-          tag_name: ${{ github.event.inputs.release-tag }}
-          body_path: release_notes.md
-          draft: false
-          prerelease: false
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          (cd dist && sha256sum -c SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Concord Clash $GITHUB_REF_NAME" \
+            --notes "OpenWrt 24.10 — IPK, 25.12 — APK. Для мастера выберите all или noarch. Пакеты с названием архитектуры содержат ядро popular UPX. MetaCubeXD входит в каждый пакет. Ядра https://github.com/daniil5uvorov/concord-openwrt/releases" dist/*

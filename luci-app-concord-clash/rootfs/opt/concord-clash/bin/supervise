@@ -1,0 +1,59 @@
+#!/bin/sh
+set -eu
+. /opt/concord-clash/bin/common
+cd "$home"
+cleanup() {
+    trap - EXIT INT TERM
+    rm -f ready
+    "$rules" stop || :
+    if [ -n "${pid:-}" ]; then
+        kill "$pid" 2>/dev/null || :
+        wait "$pid" || :
+    fi
+}
+trap cleanup EXIT
+trap 'exit 0' TERM INT
+check_arch "$core"
+mode=$(cat "$base/mode")
+render "$base/profile.yaml" "$mode" > config.new
+mv config.new config.yaml
+# A real directory inside the home is mandatory for Concord's file server.
+if ! sha256sum -c ui.sha >/dev/null 2>&1 || [ ! -s ui/index.html ]; then
+    rm -rf ui
+    tar -xzof "$base/ui.tar.gz"
+    sha256sum "$base/ui.tar.gz" >ui.sha
+fi
+managed=0
+if grep -qx '# Concord Clash subscription' "$base/profile.yaml"; then
+    managed=1
+    # A provider cache belongs only to the URL for which it was fetched.
+    if ! sha256sum -c subscription.sha >/dev/null 2>&1; then
+        rm -f providers/subscription.yaml
+        sha256sum "$base/profile.yaml" >subscription.sha
+    fi
+fi
+validate "$core" "$home/config.yaml"
+"$core" run -d "$home" &
+pid=$!
+for i in $(seq 1 25); do
+    kill -0 "$pid" || exit 1
+    if curl -fsS --noproxy '*' --max-time 1 -H "Authorization: Bearer $(cat "$base/secret")" "http://$addr:9090/version" >/dev/null 2>&1; then
+        if [ "$managed" = 1 ]; then
+            # Concord can report a healthy API with an empty COMPATIBLE group.
+            node=$(curl -fsS --noproxy '*' --max-time 2 -H "Authorization: Bearer $(cat "$base/secret")" \
+                "http://$addr:9090/providers/proxies/subscription" | jsonfilter -e '@.proxies[0].name' || :)
+            if [ -z "$node" ]; then
+                echo "Ожидаю узлы подписки. Проверьте адрес и протоколы." >progress
+                sleep 1
+                continue
+            fi
+        fi
+        [ "$mode" != lan ] || "$rules" start
+        echo "$addr" >ready
+        wait "$pid"
+        exit $?
+    fi
+    sleep 1
+done
+echo 'Controller or subscription not ready' >&2
+exit 1

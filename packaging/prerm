@@ -1,0 +1,5 @@
+#!/bin/sh
+[ -z "$IPKG_INSTROOT" ] || exit 0
+/etc/init.d/concord-clash stop
+/etc/init.d/concord-clash disable
+exit 0

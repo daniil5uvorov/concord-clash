@@ -1,0 +1,8 @@
+{
+  "admin/services/concord-clash": {
+    "title": "Concord Clash",
+    "action": { "type": "view", "path": "concord-clash/config" },
+    "depends": { "acl": [ "luci-app-concord-clash" ] },
+    "order": 35
+  }
+}

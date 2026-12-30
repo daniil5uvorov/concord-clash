@@ -1,0 +1,18 @@
+# Match the firmware's userspace ABI, not just the kernel reported by uname.
+elf_arch() {
+    local head machine
+    head=$(hexdump -n 6 -e '6/1 "%02x"' "$1") || return 1
+    machine=$(hexdump -s 18 -n 2 -e '2/1 "%02x"' "$1") || return 1
+    case "$head:$machine" in
+        7f454c460201:b700) echo aarch64 ;;
+        7f454c460201:3e00) echo x86_64 ;;
+        *) echo unsupported ;;
+    esac
+}
+target_arch() {
+    case "$1:$(elf_arch "$2")" in
+        aarch64*:aarch64) echo aarch64 ;;
+        x86_64:x86_64) echo x86_64 ;;
+        *) echo unsupported ;;
+    esac
+}

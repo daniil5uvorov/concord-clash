@@ -1,0 +1,17 @@
+services:
+  builder:
+    build: ./builder
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:8787}
+      CACHE_ONLY: ${CACHE_ONLY:-0}
+      CARGO_BUILD_JOBS: ${JOBS:-4}
+    ports:
+      - "${LISTEN_IP:-127.0.0.1}:8787:8787"
+    volumes:
+      - worker:/data
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    init: true
+volumes:
+  worker:

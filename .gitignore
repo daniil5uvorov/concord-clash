@@ -1,0 +1,6 @@
+.work/
+dist/
+__pycache__/
+
+/cores/
+/catalog

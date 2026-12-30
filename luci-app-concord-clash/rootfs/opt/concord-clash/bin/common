@@ -1,0 +1,50 @@
+base=/opt/concord-clash
+home=/tmp/concord-clash
+core=$base/bin/concord
+rules=$base/bin/clash-rules
+svc=/etc/init.d/concord-clash
+umask 077
+mkdir -p "$home"
+lan() {
+    ubus call network.interface.lan status | jsonfilter -e '@["ipv4-address"][0].address'
+}
+healthy() {
+    [ -s "$home/ready" ] && [ -s "$base/secret" ] &&
+        curl -fsS --noproxy '*' --max-time 2 -o /dev/null -H "Authorization: Bearer $(cat "$base/secret")" "http://$(cat "$home/ready"):9090/version" 2>/dev/null
+}
+render() {
+    addr=$(lan)
+    [ -n "$addr" ] || { echo "LAN IPv4 недоступен"; return 1; }
+    if [ ! -s "$base/secret" ]; then
+        hexdump -n 24 -e '24/1 "%02x"' /dev/urandom >"$base/secret"
+    fi
+    [ "$(wc -c <"$base/secret")" -eq 48 ] || return 1
+    cat <<YAML
+external-controller: $addr:9090
+external-ui: ui
+secret: $(cat "$base/secret")
+external-controller-cors:
+  allow-origins: ["http://$addr:9090"]
+allow-lan: false
+mixed-port: 7890
+YAML
+    if [ "$2" = lan ]; then echo 'tproxy-port: 7894'; fi
+    cat "$1"
+}
+validate() {
+    "$1" -t -c "$2" >"$home/check" 2>&1 || { head -c 2048 "$home/check"; return 1; }
+    if grep -q 'excluded by Concord Clash' "$home/check"; then
+        head -c 2048 "$home/check"
+        return 1
+    fi
+}
+
+. "$base/bin/arch"
+. /etc/openwrt_release
+arch=$(target_arch "$DISTRIB_ARCH" /bin/busybox)
+check_arch() {
+    [ "$arch" != unsupported ] && [ "$(elf_arch "$1")" = "$arch" ] || {
+        echo "Архитектура ELF не совпадает с прошивкой $DISTRIB_ARCH" >&2
+        return 1
+    }
+}

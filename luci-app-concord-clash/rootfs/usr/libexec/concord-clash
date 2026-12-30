@@ -1,0 +1,189 @@
+#!/bin/sh
+set -eu
+. /opt/concord-clash/bin/common
+cd "$base"
+schema=v1-75f4014f32e1
+fail() { echo "$*" >&2; exit 1; }
+free_kb() { df -k "$base" | awk 'END {print $(NF-2)}'; }
+note() { echo "$*" > "$home/progress"; }
+status() {
+    local running=false installed=false size=0 busy=false
+    (flock -n 8) 8>"$home/lock" || busy=true
+    healthy && running=true
+    if [ -x "$core" ] && check_arch "$core" 2>/dev/null; then installed=true; size=$(wc -c <"$core"); fi
+    printf '{"arch":"%s","firmware":"%s","lan":"%s","free":%s,"installed":%s,"size":%s,"running":%s,"busy":%s}\n' "$arch" "$DISTRIB_ARCH" "$(lan)" "$(free_kb)" "$installed" "$size" "$running" "$busy"
+}
+wait_start() {
+    "$svc" start || return 1
+    for i in $(seq 1 32); do
+        sleep 1
+        healthy && return 0
+    done
+    return 1
+}
+halt() {
+    "$svc" stop 2>/dev/null || :
+    for i in $(seq 1 12); do
+        [ ! -f "$home/ready" ] && ! pidof concord >/dev/null && return 0
+        sleep 1
+    done
+    [ ! -f "$home/ready" ] || fail "Не удалось остановить Concord"
+}
+apply() {
+    case "$1" in lan|local) ;; *) fail "Неверный режим" ;; esac
+    [ -s profile.tmp ] && [ -x "$core" ] || fail "Требуются профиль и ядро"
+    if grep -Eq '^[[:space:]]*["'\'']?(external-(controller|ui)[^:]*|secret|mixed-port|tproxy-port|allow-lan)["'\'']?[[:space:]]*:' profile.tmp; then
+        fail "Удалите параметры контроллера, портов и allow-lan. Их задаёт мастер."
+    fi
+    check_arch "$core"
+    note 'Проверяю профиль'
+    render profile.tmp "$1" >"$home/candidate.yaml"
+    validate "$core" "$home/candidate.yaml"
+    was=0
+    healthy && was=1
+    halt
+    rm -f "$home/previous" "$home/previous.mode"
+    [ ! -s profile.yaml ] || cp profile.yaml "$home/previous"
+    [ ! -s mode ] || cp mode "$home/previous.mode"
+    mv profile.tmp profile.yaml
+    chmod 600 profile.yaml
+    echo "$1" > mode
+    note "Запускаю Concord"
+    if wait_start; then
+        "$svc" enable
+        cat "$home/check"
+        return
+    fi
+    halt
+    rm -f profile.yaml mode
+    [ ! -s "$home/previous" ] || cp "$home/previous" profile.yaml
+    [ ! -s "$home/previous.mode" ] || cp "$home/previous.mode" mode
+    [ "$was" = 0 ] || "$svc" start
+    fail "Запуск не удался. Проверьте журнал и занятость портов."
+}
+fetch() {
+    curl -sS --connect-timeout 8 --max-time "$3" --max-filesize "$4" --proto '=https,http' \
+        -o "$2" -w '%{http_code}' "$url/$1"
+}
+install_core() {
+    case "$arch" in aarch64|x86_64) ;; *) fail "Архитектура не поддерживается" ;; esac
+    echo "$1" | grep -Eq '^[a-z0-9,-]{1,200}$' || fail "Неверный список протоколов"
+    case "$2" in upx|raw) ;; *) exit 2 ;; esac
+    key=$schema/$arch/$1/$2
+    trap 'rm -f "$core.new"' EXIT
+    if [ "$3" = github ]; then
+        row=$(awk -v a="$arch" -v p="$1" -v z="$2" '$1==a && $2==p && $3==z {print $4, $5, $6; exit}' "$base/catalog")
+        [ -n "$row" ] || fail "В этом выпуске нет подходящего ядра"
+        read -r bytes sha asset <<EOF
+$row
+EOF
+        case "$asset" in https://*) ;; *) fail "Неверная ссылка в каталоге" ;; esac
+        echo "$sha" | grep -Eq '^[0-9a-f]{64}$' || fail "Неверный каталог"
+    else
+        IFS= read -r pair <builder.tmp || [ -n "$pair" ]
+        rm -f builder.tmp
+        pub=${pair##*#}
+        endpoint=${pair%#*}
+        echo "$pub" | grep -Eq '^RW[A-Za-z0-9+/=]{54}$' || fail "Неверный ключ сборщика"
+        echo "$endpoint" | grep -Eq '^https?://[a-zA-Z0-9_.:-]+(/[a-zA-Z0-9_-]+)*$' || fail "Неверный адрес сборщика"
+        url=$endpoint/$key
+        printf 'untrusted comment: Concord Clash builder\n%s\n' "$pub" >"$home/public"
+        note 'Проверяю наличие сборки'
+        for i in $(seq 1 360); do
+            code=$(fetch manifest "$home/manifest" 20 1024) || fail "Нет связи со сборщиком"
+            case "$code" in
+                200) break ;;
+                202) note 'Собирается новое ядро. Можно закрыть страницу.' ;;
+                429) note 'Сборщик занят, ожидаю очередь' ;;
+                403) fail "Проверьте код подключения" ;;
+                404) fail "Готовой сборки нет" ;;
+                *) fail "Ошибка сборщика HTTP $code" ;;
+            esac
+            sleep 5
+        done
+        [ "$code" = 200 ] || fail "Превышено время ожидания сборки"
+        [ "$(fetch manifest.sig "$home/manifest.sig" 20 1024)" = 200 ] || fail "Нет подписи"
+        usign -V -p "$home/public" -m "$home/manifest" || fail "Неверная подпись сборщика"
+        read -r id bytes sha <"$home/manifest"
+        [ "$id" = "$key" ] || fail "Сборка не соответствует запросу"
+    fi
+    echo "$bytes" | grep -Eq '^[1-9][0-9]{0,8}$' || exit 1
+    [ "$(free_kb)" -gt "$((bytes / 1024 + 1024))" ] || fail "Мало места. Для обновления нужно $((bytes / 1024 + 1024)) КиБ."
+    note "Загружаю и проверяю ядро ($((bytes / 1024)) КиБ)"
+    if [ "$3" = github ]; then
+        curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 12 \
+            --max-time 300 --max-filesize "$bytes" -o "$core.new" "$asset" || fail "Не удалось получить ядро из GitHub Releases"
+    else
+        [ "$(fetch concord "$core.new" 300 "$bytes")" = 200 ] || fail "Ошибка загрузки"
+    fi
+    [ "$(wc -c <"$core.new")" -eq "$bytes" ] && [ "$(sha256sum "$core.new" | cut -d' ' -f1)" = "$sha" ] || fail "Ошибка SHA-256"
+    check_arch "$core.new"
+    chmod 755 "$core.new"
+    if [ -s profile.yaml ]; then
+        render profile.yaml "$(cat mode)" >"$home/candidate.yaml"
+    else
+        printf 'rules:\n  - MATCH,DIRECT\n' >"$home/candidate.yaml"
+    fi
+    validate "$core.new" "$home/candidate.yaml"
+    was=0
+    if healthy; then was=1; halt; fi
+    # Keep a hard link to the previous inode for a rollback without a second copy.
+    if [ -f "$core" ] && ! ln -f "$core" "$core.old"; then
+        [ "$was" = 0 ] || "$svc" start
+        fail "Не удалось сохранить предыдущее ядро"
+    fi
+    if ! mv -f "$core.new" "$core"; then
+        rm -f "$core.old"
+        [ "$was" = 0 ] || "$svc" start
+        fail "Ошибка замены ядра"
+    fi
+    if [ "$was" = 1 ] && ! wait_start; then
+        halt
+        mv -f "$core.old" "$core"
+        "$svc" start
+        fail "Новое ядро не запустилось. Возвращено прежнее."
+    fi
+    echo "$1 $2" >build
+    if [ "$3" = github ]; then rm -f builder; else printf '%s\n' "$pair" >builder; fi
+    rm -f "$core.old"
+}
+run() {
+    case "$1" in
+        apply) apply "$2" ;;
+        install) install_core "$2" "$3" "${4:-private}" ;;
+        stop) "$svc" disable; halt ;;
+        start) [ -s profile.yaml ] || fail "Настройте профиль"; wait_start || { halt; fail "Ошибка запуска"; }; "$svc" enable ;;
+        *) exit 2 ;;
+    esac
+}
+case "${1:-}" in
+    status) status ;;
+    logs) logread -e concord-clash | tail -80 ;;
+    progress)
+        if [ -e "$home/result" ]; then
+            cat "$home/result"
+        elif (flock -n 8) 8>"$home/lock"; then
+            echo 1
+            echo "Нет активной операции. Обновите статус."
+        else
+            echo busy
+            cat "$home/progress" 2>/dev/null || :
+        fi ;;
+    *)
+        exec 9>"$home/lock"
+        flock -n 9 || fail "Операция уже выполняется"
+        if [ "$1" = launch ]; then
+            shift
+            rm -f "$home/result"
+            note "Подготовка"
+            (
+                set +e
+                (set -e; run "$@") >"$home/output" 2>&1
+                rc=$?
+                { echo "$rc"; head -c 2048 "$home/output"; } >"$home/result.new"
+                mv "$home/result.new" "$home/result"
+            ) </dev/null >/dev/null 2>&1 &
+        else
+            run "$@"
+        fi ;;
+esac
