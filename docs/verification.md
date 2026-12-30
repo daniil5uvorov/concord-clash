@@ -48,3 +48,7 @@ The ARM64 OpenWrt 25.12.2 test used a separate network namespace with a veth con
 The browser test wrote 5,300 domains to a TXT file, reloaded the page, verified the final entry and deleted the list. A hot edit of the provider file changed a real client request from DIRECT to REJECT and back without changing the PID. An invalid profile left the previous files in place. On OpenWrt 24.10.8 x86-64, a v0.1.4 inline list migrated to a file on save and the LuCI button installed kmod-tun through opkg.
 
 `tests/lan.sh` is destructive to the test profile. Run it only on a disposable VM with the namespace and dependencies described in its header.
+
+## LuCI v0.1.6
+
+During the v0.1.5 upgrade test, an active v0.1.4 LAN service left its TPROXY route behind when stopped by the new scripts. The newer scripts expected a per-transport ownership marker. Version 0.1.6 also recognizes the legacy active marker. The regression test in `tests/upgrade.sh` exercises legacy cleanup, TUN-only cleanup and a repeated stop. Prefer v0.1.6 or later for live upgrades.

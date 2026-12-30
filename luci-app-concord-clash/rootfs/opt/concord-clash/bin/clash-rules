@@ -22,7 +22,8 @@ stop() {
         ip -4 rule del pref 10522 fwmark 0xcc02 lookup 52202 2>/dev/null || :
         ip -4 route del default dev cc-tun table 52202 2>/dev/null || :
     fi
-    if [ -e use.tp ]; then
+    # Up through 0.1.4, rules.active alone denoted ownership of 52201.
+    if [ -e use.tp ] || [ ! -e use.tun ]; then
         ip -4 rule del pref 10521 fwmark 0xcc01 lookup 52201 2>/dev/null || :
         ip -4 route del local default dev lo table 52201 2>/dev/null || :
     fi
@@ -79,17 +80,18 @@ for n in 1 2; do
         exit 1
     fi
 done
+# Keep the mode marker ahead of rules.active, including failed TUN starts.
+[ "$mode" = lan ] || touch use.tun
+[ "$mode" = tun ] || touch use.tp
 touch rules.active
 trap stop EXIT
 if [ "$mode" != tun ]; then
-    touch use.tp
     ip -4 route add local default dev lo table 52201
     ip -4 rule add pref 10521 fwmark 0xcc01 lookup 52201
 fi
 if [ "$mode" != lan ]; then
     for i in $(seq 1 8); do [ -d /sys/class/net/cc-tun ] && break; sleep 1; done
     test -d /sys/class/net/cc-tun
-    touch use.tun
     ip -4 route add default dev cc-tun table 52202
     ip -4 rule add pref 10522 fwmark 0xcc02 lookup 52202
     ensure_forward
