@@ -1,0 +1,114 @@
+# The LuCI lock serializes setup. Credentials stay in the private tmpfs directory.
+tools_ready() {
+    command -v ssh-keygen >/dev/null && ssh -V 2>&1 | grep -q '^OpenSSH_'
+}
+server_tools() {
+    if ! tools_ready; then
+        if command -v apk >/dev/null; then
+            apk add openssh-client openssh-keygen >/dev/null 2>&1 ||
+                { apk update >/dev/null 2>&1 || :; apk add openssh-client openssh-keygen >/dev/null 2>&1; } || fail CC_TOOLS
+        else
+            opkg update >/dev/null 2>&1 || :
+            opkg install openssh-client openssh-keygen >/dev/null 2>&1 || fail CC_TOOLS
+        fi
+    fi
+    tools_ready || fail CC_TOOLS
+    echo '{}'
+}
+server_address() {
+    [ "${#1}" -le 253 ] && case "$1" in ''|-*|*[!0-9A-Za-z.-]*) return 1;; *) return 0;; esac
+}
+server_number() {
+    case "$1" in ''|0*|*[!0-9]*) return 1;; esac
+    [ "${#1}" -le 5 ] && [ "$1" -le 65535 ]
+}
+server_ssh() {
+    ssh -4 -F /dev/null -p "$sport" -o ConnectTimeout=10 -o ServerAliveInterval=20 -o ServerAliveCountMax=3 \
+        -o GlobalKnownHostsFile=/dev/null -o "UserKnownHostsFile=$sd/known" -o HostKeyAlgorithms=ssh-ed25519 \
+        -o ForwardAgent=no -o ClearAllForwardings=yes -o IdentitiesOnly=yes -o UpdateHostKeys=no "$@"
+}
+server_prepare() {
+    local host="$1" sport="$2" token fingerprint pub
+    local user="$3"
+    case "$user" in ''|-*|*[!a-zA-Z0-9_-]*) fail CC_ADDRESS;; esac
+    server_address "$host" && server_number "$sport" || fail CC_ADDRESS
+    tools_ready || fail CC_TOOLS
+    rm -rf "$sd"
+    rm -f "$home/server-input"
+    mkdir -m 700 "$sd"
+    token=$(hexdump -n 16 -e '16/1 "%02x"' /dev/urandom)
+    printf '%s\n' "$token" >"$sd/id"
+    echo "$user" >"$sd/user"
+    echo "$host" >"$sd/host"
+    echo "$sport" >"$sd/port"
+    server_ssh -o StrictHostKeyChecking=accept-new -o PreferredAuthentications=none -o BatchMode=yes \
+        "$user@$host" true </dev/null >/dev/null 2>&1 || :
+    fingerprint=$(ssh-keygen -lf "$sd/known" 2>/dev/null | awk 'NR==1 {print $2}')
+    [ -n "$fingerprint" ] || fail CC_SSH
+    ssh-keygen -q -N '' -t ed25519 -C "cc-$token" -f "$sd/key" || fail CC_TOOLS
+    pub=$(cat "$sd/key.pub")
+    printf '{"token":"%s","fingerprint":"%s","pub":"%s"}\n' "$token" "$fingerprint" "$pub"
+    (sleep 900
+        if [ "$(cat "$sd/id" 2>/dev/null)" = "$token" ]; then
+            rm -rf "$sd"
+            rm -f "$home/server-input"
+        fi
+    ) 9>&- </dev/null >/dev/null 2>&1 &
+}
+server_deploy() {
+    local token="$1" auth="$2" domain="$3" bundle="$4" sport host catfile rc
+    [ -f "$sd/id" ] && [ "$(cat "$sd/id")" = "$token" ] || fail CC_EXPIRED
+    local user command
+    user=$(cat "$sd/user")
+    command='python3 -'
+    [ "$user" = root ] || command='sudo -n python3 -'
+    sport=$(cat "$sd/port")
+    host=$(cat "$sd/host")
+    server_address "$host" && server_number "$sport" && server_address "$domain" || fail CC_ADDRESS
+    case "$bundle" in popular|extended|full) ;; *) fail CC_BUNDLE;; esac
+    [ "$(awk 'NR==1 {print $1}' build)" = "$bundle" ] || fail CC_BUNDLE
+    catfile=$(effective_catalog)
+    # Pass settings as JSON data, never as remote shell or Python expressions.
+    awk -v h="$host" -v b="$bundle" -v d="$domain" '
+        ($1=="aarch64" || $1=="x86_64") && $3=="raw" && $6 ~ ("/concord-" $1 "-" b "-raw$") &&
+        $6 ~ /^https:\/\/github.com\/[a-zA-Z0-9.\/_-]+$/ && $5 ~ /^[0-9a-f]+$/ {
+            build[$1]="[\"" $6 "\",\"" $5 "\"]"
+        }
+        END {
+            if (!build["aarch64"] || !build["x86_64"]) exit 1
+            printf "import json\nrequest=json.loads(\047{\"bundle\":\"%s\",\"domain\":\"%s\",\"host\":\"%s\",\"builds\":{\"aarch64\":%s,\"x86_64\":%s}}\047)\n",b,d,h,build["aarch64"],build["x86_64"]
+        }' "$catfile" >"$sd/script" || fail CC_BUNDLE
+    cat "$base/bin/server.py" >>"$sd/script"
+    if [ "$auth" != temporary ]; then
+        mv "$home/server-input" "$sd/input" || fail CC_AUTH
+        trap 'rm -f "$sd/input" "$sd/credential" "$sd/key" "$sd/ask"' EXIT
+        [ "$(jsonfilter -i "$sd/input" -e '@.token')" = "$token" ] || fail CC_EXPIRED
+        jsonfilter -i "$sd/input" -e '@.value' >"$sd/credential"
+        rm -f "$sd/input"
+    fi
+    set -- -o StrictHostKeyChecking=yes
+    case "$auth" in
+        password)
+            [ -s "$sd/credential" ] || fail CC_AUTH
+            printf '#!/bin/sh\ncat "%s/credential"\n' "$sd" >"$sd/ask"
+            chmod 700 "$sd/ask"
+            export SSH_ASKPASS_REQUIRE=force SSH_ASKPASS="$sd/ask" DISPLAY=:0
+            set -- "$@" -o PreferredAuthentications=password -o NumberOfPasswordPrompts=1 ;;
+        key|temporary)
+            if [ "$auth" = key ]; then rm -f "$sd/key.pub"; mv "$sd/credential" "$sd/key"; chmod 600 "$sd/key"; fi
+            set -- "$@" -o BatchMode=yes -o PreferredAuthentications=publickey -i "$sd/key" ;;
+        *) fail CC_AUTH ;;
+    esac
+    rc=0
+    (ulimit -f 24; server_ssh "$@" "$user@$host" "$command" <"$sd/script" >"$sd/response" 2>"$sd/error") || rc=$?
+    rm -f "$sd/key" "$sd/credential" "$sd/ask"
+    if [ "$rc" != 0 ]; then
+        case "$rc" in 127) fail CC_ERROR_platform;; 255) fail CC_AUTH;; esac
+        grep -E '^CC_ERROR_[a-z]+$' "$sd/response" | head -1
+        fail CC_SERVER
+    fi
+    [ "$(wc -c <"$sd/response")" -lt 4096 ] || fail CC_SERVER
+    mv "$sd/response" "$sd/done"
+    echo '{}'
+}
+sd="$home/server"

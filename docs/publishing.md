@@ -8,7 +8,7 @@ An incompatible upstream release or failed build requires investigation. Retry t
 
 ## What LuCI consumes
 
-The universal IPK and APK contain the same pinned core catalog. The feed job also extracts the catalog from the verified universal IPK to create `opkg/updates`. Its first line contains the format ID `concord-clash-updates-v1`, the full app version including its revision and the universal IPK SHA-256. The remaining lines contain the complete release catalog. The job signs that exact file with usign and verifies `opkg/updates.sig` before publishing. Both router package managers use this manifest.
+The universal IPK and APK contain the same pinned core catalog. The optional VPS installer uses its raw x86-64 or ARM64 entry for the selected bundle. Router updates leave existing VPS services unchanged. The feed job also extracts the catalog from the verified universal IPK to create `opkg/updates`. Its first line contains the format ID `concord-clash-updates-v1`, the full app version including its revision and the universal IPK SHA-256. The remaining lines contain the complete release catalog. The job signs that exact file with usign and verifies `opkg/updates.sig` before publishing. Both router package managers use this manifest.
 
 The APK job signs the universal APK and builds a signed `apk/packages.adb`. The app uses its own public keys under `/opt/concord-clash/keys/`. It verifies both APK signatures or compares the IPK against the signed digest. Keep these public keys aligned with the feed. A key rotation needs a transition release trusted by installed clients. Never commit signing keys.
 
@@ -17,7 +17,7 @@ The `feed` branch publishes both indexes, the manifest and signatures together. 
 ## Release checks
 
 1. Run the [local checks and VM scenarios](verification.md). Confirm the application tag and embedded core release are correct.
-2. Confirm the [app build](../.github/workflows/build.yml) published 16 IPKs, 16 APKs, checksums and licensing files. Public release APKs are unsigned. The signed universal APK is on the feed.
+2. Confirm the [app build](../.github/workflows/build.yml) published 16 IPKs, 16 APKs, checksums, both source archives, NOTICE and the component licenses. Public release APKs are unsigned. The signed universal APK is on the feed.
 3. Wait for signing to finish. Check `opkg/updates`, `opkg/updates.sig`, `opkg/Packages.sig`, `apk/packages.adb` and both referenced packages at the same feed commit.
 4. Test **Check for updates**, **Update app**, **Update core** and **Update all** on disposable guests as applicable. Compare the running PID and saved profile before and after an app-only update.
 

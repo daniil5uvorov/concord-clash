@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 
 NAME = "luci-app-concord-clash"
-VERSION = os.environ.get("PACKAGE_VERSION", "0.1.9") + "-r1"
+VERSION = os.environ.get("PACKAGE_VERSION", "0.2.0") + "-r1"
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-r1", VERSION):
     raise ValueError("expected X.Y.Z")
 DEPENDS = "luci-base rpcd-mod-file curl ca-bundle ip-full kmod-nft-tproxy jsonfilter usign"
@@ -41,11 +41,12 @@ def tar(dest, root, names):
 
 def ipk(temp, root, arch):
     size = sum(p.stat().st_size for p in root.rglob("*") if p.is_file())
+    licenses = "GPL-2.0-only MIT BSD-3-Clause ISC" + (" GPL-3.0-or-later" if arch != "all" else "")
     control = temp / "control"
     control.mkdir()
     (control / "control").write_text(
         f"Package: {NAME}\nVersion: {VERSION}\nArchitecture: {arch}\n"
-        f"Depends: {', '.join(DEPENDS.split())}\nInstalled-Size: {size}\n"
+        f"License: {licenses}\nDepends: {', '.join(DEPENDS.split())}\nInstalled-Size: {size}\n"
         "Section: luci\nMaintainer: Concord Clash\n"
         "Description: LuCI wizard for Concord and MetaCubeXD\n")
     for script in ("postinst", "prerm"):

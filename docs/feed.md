@@ -39,7 +39,7 @@ In LuCI, open **System → Software**, search for `luci-app-concord-clash` under
 
 ## First run and updates
 
-Open **Services → Concord Clash**. The [two-step wizard](screenshots.md#first-run) detects the router ABI. Choose a protocol bundle and add a subscription or a trusted YAML profile. See [supported firmware and architectures](../README.md#compatibility-and-storage). The language selector in the header switches between English and Russian.
+Open **Services → Concord Clash**. The [two-step wizard](screenshots.md#first-run) detects the router ABI. Choose a protocol bundle and add a subscription, [set up a VPS](server.md) or import a trusted YAML profile. See [supported firmware and architectures](../README.md#compatibility-and-storage). The language selector in the header switches between English and Russian.
 
 ### Getting the update buttons
 

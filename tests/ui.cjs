@@ -157,3 +157,33 @@ assert.throws(()=>english.subscription('https://%'),/HTTPS/);
 assert.throws(()=>localized('en','ru').subscription('no'),/подписку/);
 const customNames='proxy-groups: [{name: Москва, type: select, proxies: [DIRECT]}]\nrules: ["MATCH,Москва"]\n';
 assert.equal(english.profileModel(customNames).fallback,'Москва');
+
+// Build profiles only from bounded, typed fields returned by our VPS installer.
+{
+    const source=fs.readFileSync('luci-app-concord-clash/rootfs/www/luci-static/resources/view/concord-clash/server.js','utf8');
+    const {serverNodes,serverProfile}=Function(source.split('window.CCServer')[0].split('(() => {')[1]+
+        ';return {serverNodes,serverProfile}')();
+    const id='00000000-0000-4000-8000-000000000001';
+    const access={ports:[35000,12000,6123,27321,3987,19000,39111,30000,31900],
+        uuid:id,vmid:id,public:'x'.repeat(43),short:'a'.repeat(16),path:'b'.repeat(24),
+        fingerprint:'c'.repeat(64),extra:'invalid server YAML'};
+    for (const kind of ['hysteria2','anytls','ss','tuic','mieru','trojan','snell']) access[kind]='e'.repeat(48);
+    const nodes=(bundle,options)=>serverNodes(bundle,'192.0.2.1','192-0-2-1.sslip.io',{...access,...options});
+    for (const [bundle,count] of [['popular',3],['extended',6],['full',9]]) {
+        const ports=access.ports.slice(0,count);
+        const result=nodes(bundle,{ports});
+        assert.deepEqual(result.map(n=>n.port),ports);
+        assert.equal(result[1].ports,'12000-12031');
+        assert.equal(result[1]['hop-interval'],'10-20');
+        assert.equal(result[1].sni,'192-0-2-1.sslip.io');
+        assert.equal(result[1].fingerprint,access.fingerprint);
+        assert.equal(result[0].network,'xhttp');
+        assert.equal(result[0]['reality-opts']['public-key'],access.public);
+        assert.equal(result.filter(n=>n.ports).length,1);
+        assert.doesNotMatch(serverProfile(result,result[1].name),/invalid server YAML/);
+        assert.throws(()=>serverProfile(result,'unknown'));
+    }
+    for (const ports of [[1,2345,3456],[9000,65510,7800],[4321,7890,7902],[6000,7000,6000],
+        ['1111',2222,3333],[1234],null]) assert.throws(()=>nodes('popular',{ports}));
+    assert.throws(()=>nodes('full',{fingerprint:'invalid'}));
+}

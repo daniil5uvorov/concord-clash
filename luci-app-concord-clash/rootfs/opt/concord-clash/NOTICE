@@ -1,0 +1,32 @@
+Concord Clash
+Copyright (C) 2026 Daniil Suvorov and contributors
+https://github.com/daniil5uvorov/concord-clash
+
+The LuCI application is distributed under GPL-2.0-only. See LICENSE.
+It includes work adapted from SSClash, copyright (C) 2024-2026 ZeroChaos,
+https://github.com/zerolabnet/SSClash. Changes in 2026 include the Concord
+service integration, LuCI interface, package feeds and VPS installer.
+
+Preserve applicable copyright and license notices and mark modified files
+and dates. When distributing the application, follow the GPL terms for
+corresponding source and redistribution. This software comes without warranty.
+
+Separate components retain their own licenses.
+
+* Ace 1.5.0, copyright (c) 2010 Ajax.org B.V., BSD-3-Clause
+  https://github.com/ajaxorg/ace-builds/tree/v1.5.0
+  /www/luci-static/resources/view/concord-clash/ace/LICENSE
+* yaml 2.9.1, copyright Eemeli Aro, ISC
+  https://github.com/eemeli/yaml
+  /www/luci-static/resources/view/concord-clash/yaml.LICENSE
+* MetaCubeXD, copyright (c) 2023 MetaCubeX, MIT
+  https://github.com/MetaCubeX/metacubexd
+  ui/LICENSE in ui.tar.gz
+* Concord, GPL-3.0-or-later, a separate executable. See LICENSE-Concord.
+  https://github.com/concord-net/concord
+  Source archives, build instructions and third-party notices for each
+  core release are available alongside the executables at
+  https://github.com/daniil5uvorov/concord-openwrt/releases
+
+Application releases and corresponding sources
+https://github.com/daniil5uvorov/concord-clash/releases

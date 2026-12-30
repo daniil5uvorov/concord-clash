@@ -1,5 +1,17 @@
 # Verification
 
+## LuCI v0.2.0
+
+A disposable OpenWrt 25.12.2 ARM64 guest connected over SSH to two separate Linux guests using a forwarded IPv4 address. On Debian 12 ARM64, each Full listener returned HTTP 200 from `https://example.org/` through the local proxy. Logs recorded VLESS with REALITY and XHTTP, Hysteria 2, AnyTLS, Shadowsocks, TUIC, Mieru, Trojan, VMess and Snell individually. The generated sslip.io name resolved to the connection IP and matched the server certificate. The test used the local AnyTLS listener for the REALITY handshake.
+
+On Ubuntu Server 24.04 ARM64 a browser completed the LuCI wizard with a temporary key, a verified SSH fingerprint and passwordless sudo. The service started and the VPS removed the temporary authorization. A repeat setup reused the service. Separate SSH tests exercised password and private-key login. Restoring the previous profile returned the original YAML byte for byte. An unreachable proxy triggered rollback and the previous service resumed.
+
+With the final random port allocation, Debian 12 ran Popular and removed the redirect on stop. Ubuntu Server 24.04 ran Full. Each of the nine generated clients passed configuration validation without warnings and returned HTTP 200 on OpenWrt. The wizard also connected with Hysteria 2 selected. During 32 consecutive HTTPS requests through Hysteria 2, all 32 returned HTTP 200. A 73-second packet capture on the VPS showed five distinct UDP destination ports within the generated 32-port range. Reconnecting kept the same ports and a single redirect.
+
+The seven tabs were exercised in English and Russian at 320, 390, 600, 768 and 1280 pixels on the ARM64 guest. On OpenWrt 24.10.8 x86-64, a separate network namespace tested LAN clients using TUN, mixed and TPROXY with Fake-IP. Checks covered dashboard authentication, invalid YAML, routing, DNS, traffic logs and cleanup.
+
+These tests used local QEMU networking. Other allowed distribution versions, public VPS firewalls and physical routers were not tested.
+
 ## LuCI v0.1.9
 
 The tests use disposable QEMU guests. The project does not claim coverage of every physical router, phone or subscription provider.

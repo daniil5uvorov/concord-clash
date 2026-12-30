@@ -2,9 +2,9 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-concord-clash
-PKG_VERSION:=0.1.9
+PKG_VERSION:=0.2.0
 PKG_RELEASE:=1
-PKG_LICENSE:=GPL-2.0-only MIT
+PKG_LICENSE:=GPL-2.0-only MIT BSD-3-Clause ISC
 include $(INCLUDE_DIR)/package.mk
 
 define Package/$(PKG_NAME)

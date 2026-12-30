@@ -1,6 +1,6 @@
 # Concord Clash
 
-Set up the [Concord](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105) proxy core from LuCI on OpenWrt. This fork of [SSClash 4.7.1](https://github.com/zerolabnet/SSClash/tree/4ee3075) includes a first-run wizard and a local MetaCubeXD dashboard. Configure it in a browser on your phone or computer.
+Set up the [Concord](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105) proxy core from LuCI on OpenWrt. Choose a bundle, connect a subscription or [set up your own VPS](docs/server.md), then manage routes and open the local MetaCubeXD dashboard from your phone or computer.
 
 **[Quick install](#quick-install-over-ssh)** · [Setup wizard](#setup-wizard) · [Update from LuCI](#update-from-luci) · [All screenshots](docs/screenshots.md) · [Downloads](https://github.com/daniil5uvorov/concord-clash/releases/latest) · [Standalone cores](https://github.com/daniil5uvorov/concord-openwrt/releases/latest) · [Test results](docs/verification.md)
 
@@ -31,6 +31,12 @@ Paste your HTTPS Clash subscription link. Choose **Wi-Fi and wired devices** to 
 ![LuCI wizard with the subscription field, device options and Check and start button](docs/subscription.png)
 
 To try the dashboard without a subscription, leave **Router only** selected, open **YAML editor** and start the example DIRECT profile. Open **MetaCubeXD** from Overview. This test sends traffic directly and leaves other devices on their current connection.
+
+### Use your own VPS
+
+Choose **Set up your VPS** in the wizard or Overview. Use Ubuntu Server 22.04, 24.04 or 26.04 LTS or Debian 12 or 13 on x86-64 or ARM64. Enter the IPv4 address, verify SSH access and choose the first protocol. Select **Install server**, allow the displayed ports in the firewall and click **Connect**. Ports are random. Hysteria 2 hops across 32 UDP ports at random intervals of 10–20 seconds. The router checks HTTPS and restores the previous profile if the test fails. [Server requirements, ports and recovery](docs/server.md).
+
+![Concord Clash server setup in LuCI](docs/server.png)
 
 ## Update from LuCI
 
@@ -76,7 +82,7 @@ After setup, open **Services → Concord Clash**. See the [list editor](docs/rou
 
 Use **Save and apply** to validate the draft and apply it. List-only changes reload the running core through its controller. The YAML tab also offers a live reload for compatible edits. Changes to network settings, subscription providers or the log level require a service restart and can briefly interrupt traffic. On the first upgrade from 0.1.2 or 0.1.3, start the service or apply settings once to start the new log collector. Refresh the browser cache if the old wizard is still visible.
 
-The browser editor uses [yaml 2.9.1](https://github.com/eemeli/yaml) under MIT. Its license ships beside the local browser bundle. To rebuild it, use esbuild 0.27.4 with `node_modules/yaml/browser/index.js --bundle --platform=browser --global-name=CCYaml --minify`.
+The browser editor uses [yaml 2.9.1](https://github.com/eemeli/yaml) under ISC. Its license ships beside the local browser bundle. To rebuild it, use esbuild 0.27.4 with `node_modules/yaml/browser/index.js --bundle --platform=browser --global-name=CCYaml --minify`.
 
 ## Choose a core
 
@@ -105,7 +111,7 @@ Use **Change core** to change the format of an existing installation. Updating t
 | ARMv7 with VFPv3 or later | Cortex-A5, A7, A8, A9 and A15 variants listed in [the package matrix](packaging/package.py) |
 | 32-bit x86 with SSE2 | i386_pentium4 |
 
-The installer checks the firmware architecture and BusyBox ELF header, then verifies the downloaded executable. MIPS, ARMv5, ARMv6 and Pentium MMX are unsupported. A 64-bit CPU can run 32-bit firmware, so the firmware ABI determines the file.
+The installer checks the firmware architecture and BusyBox ELF header, then verifies the downloaded executable. The stable installer excludes MIPS, ARMv5, ARMv6 and Pentium MMX. A standalone [mipsel_24kc preview](https://github.com/daniil5uvorov/concord-openwrt/releases/tag/mipsel-preview-1) is available for testing. A 64-bit CPU can run 32-bit firmware, so the firmware ABI determines the file.
 
 The LuCI package pins the URLs, sizes and SHA-256 digests of the core release. A replacement needs room for the entire new file plus 1 MiB. The previous binary is retained while an active service restarts. UPX reduces flash usage, but the process needs RAM to unpack. The dashboard uses about 8 MiB of RAM when extracted. The [core repository](https://github.com/daniil5uvorov/concord-openwrt) also publishes uncompressed binaries for ARM64 and x86-64.
 
@@ -117,7 +123,7 @@ LAN uses OpenWrt fw4 and nftables. Choose TPROXY, TUN or mixed TCP via TPROXY an
 
 **Fake-IP** is optional. When enabled it intercepts TCP and UDP port 53 on the selected interfaces. Concord listens on LAN port 7874 and uses the router resolver by default. It leaves dnsmasq configuration intact. Use blacklist for real-IP exceptions, whitelist for synthetic answers only on listed hosts, or rule mode for ordered DNS rules. Private DNS and encrypted DNS can bypass capture. Optional range-only capture bypasses other real IPs unless explicitly added to the extra CIDRs or collected from local non-DIRECT IPv4 lists. Remote binary rule sets are not decoded by the firewall. The router's own traffic to fake addresses is marked too. Exclusion mode without Fake-IP can also capture eligible non-root router traffic.
 
-Provider caches are in RAM by default. Optional disk storage uses bind mounts for the standard provider and ruleset directories. HWID headers are off by default. Enabling them sends the device identifier, model and OS data to HTTP proxy providers. Only enable this for trusted providers. See [the SSClash feature audit](docs/ssclash.md) for implementation differences.
+Provider caches are in RAM by default. Optional disk storage uses bind mounts for the standard provider and ruleset directories. HWID headers are off by default. Enabling them sends the device identifier, model and OS data to HTTP proxy providers. Only enable this for trusted providers. See [the feature guide](docs/features.md) for routing and storage limits.
 
 [MetaCubeXD](https://github.com/MetaCubeX/metacubexd/tree/6691dd6aedb5b1afb7b881308538a5be623c70d2) ships in every package. Concord serves the dashboard from a real `ui` directory under `/tmp/concord-clash`. Persistent settings live in `/opt/concord-clash`. Rebooting clears runtime changes, cached subscriptions and downloaded geodata from RAM. Save permanent changes in LuCI.
 
@@ -138,4 +144,6 @@ python3 packaging/release.py ipk
 
 APK packaging requires a disposable Linux environment with apk-tools 3 and mkpkg. See [the workflow](.github/workflows/build.yml). Run `tests/openwrt.sh` only on a disposable VM because it replaces the test profile and starts the service.
 
-SSClash is licensed under GPLv2, MetaCubeXD under MIT and Concord under GPLv3 or later. Release assets include the corresponding core source archive, build script and third-party notices.
+## Licensing
+
+Concord Clash uses [GPL-2.0-only](LICENSE). Keep copyright notices, identify changes and provide corresponding source when redistributing under the license. See [component notices](luci-app-concord-clash/rootfs/opt/concord-clash/NOTICE). The separate Concord executable uses GPL-3.0-or-later. MetaCubeXD uses MIT and the YAML parser uses ISC. [Ace](https://github.com/ajaxorg/ace-builds/tree/v1.5.0) uses [BSD-3-Clause](luci-app-concord-clash/rootfs/www/luci-static/resources/view/concord-clash/ace/LICENSE). Release assets include the app and core source archives, build script and third-party notices.

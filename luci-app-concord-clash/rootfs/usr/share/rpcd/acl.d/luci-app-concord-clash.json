@@ -14,6 +14,7 @@
       "file": {
         "/opt/concord-clash/profile.yaml": ["read"],
         "/opt/concord-clash/secret": ["read"],
+        "/tmp/concord-clash/server-input": ["write"],
         "/opt/concord-clash/profile.tmp": ["write"],
         "/usr/libexec/concord-clash": ["exec"]
       },

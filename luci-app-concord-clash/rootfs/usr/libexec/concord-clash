@@ -135,7 +135,11 @@ apply() {
     chmod 600 profile.yaml
     echo "$1" > mode
     note "Запускаю Concord"
-    if wait_start; then
+    if wait_start && { [ "${2:-}" != server ] || curl -fsS --noproxy '' --proxy http://127.0.0.1:7890 -m 18 -o /dev/null https://example.org/ 2>/dev/null; }; then
+        if [ "${2:-}" = server ] && [ -s "$home/previous" ]; then
+            cp "$home/previous" "$home/before-server.yaml"
+            cp "$home/previous.mode" "$home/before-server.mode"
+        fi
         if grep -qx '# cc-autostart: off' profile.yaml; then "$svc" disable; else "$svc" enable; fi
         commit_lists
         cat "$home/check"
@@ -147,6 +151,7 @@ apply() {
     [ ! -s "$home/previous.mode" ] || cp "$home/previous.mode" mode
     restore_lists
     [ "$was" = 0 ] || "$svc" start
+    [ "${2:-}" != server ] || fail CC_VERIFY
     fail "Запуск не удался. Проверьте журнал и занятость портов."
 }
 install_core() {
@@ -221,6 +226,21 @@ EOF
 }
 run() {
     case "$1" in
+        server-tools|server-prepare|server-deploy)
+            . "$base/bin/server"
+            case "$1" in
+                server-tools) server_tools ;;
+                server-prepare) server_prepare "$2" "$3" "$4" ;;
+                server-deploy) . "$base/bin/updates"; server_deploy "$2" "$3" "$4" "$5" ;;
+            esac ;;
+        server-apply)
+            [ "$(awk 'NR==1 {print $1}' build)" = "$3" ] || fail CC_BUNDLE
+            apply "$2" server ;;
+        server-restore)
+            [ -s "$home/before-server.yaml" ] && [ -s "$home/before-server.mode" ] || fail CC_EXPIRED
+            cp "$home/before-server.yaml" profile.tmp
+            apply "$(cat "$home/before-server.mode")"
+            rm -f "$home/before-server.yaml" "$home/before-server.mode" ;;
         install-tun)
             note "Устанавливаю модуль kmod-tun из системного репозитория OpenWrt"
             if command -v apk >/dev/null; then
@@ -245,6 +265,16 @@ run() {
     esac
 }
 case "${1:-}" in
+    server-status)
+        . "$base/bin/server"
+        tools=false; backup=false
+        if tools_ready; then tools=true; fi
+        [ ! -s "$home/before-server.yaml" ] || backup=true
+        printf '{"tools":%s,"backup":%s}\n' "$tools" "$backup" ;;
+    server-result)
+        [ -s "$home/server/done" ] && [ "$(cat "$home/server/id")" = "$2" ] || fail CC_EXPIRED
+        cat "$home/server/done"
+        rm -f "$home/server/done" ;;
     status) status ;;
     local-versions) . "$base/bin/updates"; local_versions ;;
     catalog) . "$base/bin/updates"; cat "$(effective_catalog)" ;;

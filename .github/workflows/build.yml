@@ -57,17 +57,25 @@ jobs:
             apk add --no-cache python3 curl apk-tools-static
             APK=/sbin/apk.static python3 packaging/release.py apk
           '
+          base=luci-app-concord-clash/rootfs
+          view=$base/www/luci-static/resources/view/concord-clash
+          cmp LICENSE "$base/opt/concord-clash/LICENSE"
           cp LICENSE dist/LICENSE-LuCI
+          cp "$base/opt/concord-clash/NOTICE" dist/NOTICE
+          cp "$view/ace/LICENSE" dist/LICENSE-Ace
+          cp "$view/yaml.LICENSE" dist/LICENSE-yaml
+          git archive --format=tar.gz --prefix=concord-clash/ HEAD >dist/concord-clash-source.tar.gz
           tar -xOzf luci-app-concord-clash/rootfs/opt/concord-clash/ui.tar.gz ui/LICENSE >dist/LICENSE-MetaCubeXD
           tag=$(awk 'NR==1 {split($6,a,"/");print a[8]}' luci-app-concord-clash/rootfs/opt/concord-clash/catalog)
           url="https://github.com/daniil5uvorov/concord-openwrt/releases/download/$tag"
           for file in LICENSE THIRD_PARTY_NOTICES.md concord-source.tar.gz core.py; do
             curl -fsSL --retry 4 "$url/$file" -o "dist/$file"
           done
+          cmp "$base/opt/concord-clash/LICENSE-Concord" dist/LICENSE
           cd dist
-          test "$(ls -1 *.ipk | wc -l)" = 16
-          test "$(ls -1 *.apk | wc -l)" = 16
-          sha256sum * >SHA256SUMS
+          test "$(find . -maxdepth 1 -name '*.ipk' | wc -l)" = 16
+          test "$(find . -maxdepth 1 -name '*.apk' | wc -l)" = 16
+          sha256sum -- * >SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
           name: luci-release
@@ -92,7 +100,7 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag \
             --title "Concord Clash $GITHUB_REF_NAME" \
-            --notes "Update the app, the selected Concord core or both from Overview in LuCI. Includes signed update metadata and preserves the selected bundle and compression format. [Screenshots](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/screenshots.md). [Install from the signed feed](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/feed.md). The universal package selects a core for your firmware and supports automatic or manual UPX selection. Architecture-specific packages include Popular UPX. Standalone APKs are unsigned. [Core releases](https://github.com/daniil5uvorov/concord-openwrt/releases)." dist/*
+            --notes "Set up your own Ubuntu Server or Debian VPS over SSH from LuCI. Choose an IPv4 address with automatic sslip.io SNI or a matching DNS name. The wizard picks free random ports, enables Hysteria 2 port hopping and checks HTTPS with automatic rollback. [VPS setup](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/server.md). [Screenshots](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/screenshots.md). [Install from the signed feed](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/feed.md). The universal package selects a core for your firmware and supports automatic or manual UPX selection. Architecture-specific packages include Popular UPX. Standalone APKs are unsigned. [Core releases](https://github.com/daniil5uvorov/concord-openwrt/releases)." dist/*
       - name: Request signing on the protected main branch
         if: github.event_name == 'workflow_dispatch'
         env:

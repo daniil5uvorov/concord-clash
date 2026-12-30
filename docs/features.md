@@ -1,10 +1,11 @@
-# Porting SSClash 4.7.1 to Concord
+# Concord Clash features
 
-The source baseline is [4ee3075](https://github.com/zerolabnet/SSClash/tree/4ee3075). The supported platform is OpenWrt 24.10 or 25.12 with fw4. This table describes v0.1.9. [Browse the wizard and all seven tabs](screenshots.md).
+Concord Clash runs on OpenWrt 24.10 and 25.12 with fw4. [Browse the wizard and all seven tabs](screenshots.md).
 
 | Area | Concord Clash implementation |
 | --- | --- |
 | Service and dashboard | Start, stop, automatic startup, health and architecture, bundled MetaCubeXD with a per-router secret, on-demand updates for the app and core. |
+| Your own VPS | [Set up Ubuntu Server or Debian](server.md), check the SSH host key, generate random ports and a Hysteria 2 hopping range, select the initial protocol, test the connection and restore a previous profile. |
 | Configuration | Subscription or Ace YAML editor. Save and restart, compatible live reload, chunked writes, validation and fallback to the previous profile on startup failure. |
 | Local lists | Create, edit, rename, delete, order, disable and route domain or IPv4 text files. Import TXT. The editor manages ordinary file providers under `./lst/`. Multi-rule mappings stay in YAML. |
 | Existing profiles | The form migrates v0.1.4 inline cc-* lists on save. Third-party inline and remote providers retain their original format. Supply referenced local files when copying a profile between routers. |
@@ -21,8 +22,8 @@ Keep a backup of the original YAML and local rule files. Install the matching bu
 
 The desktop and mobile layouts expose the same settings. The language choice is local to the browser. App updates preserve the profile, saved lists and core selection. A core update retains its bundle and UPX format.
 
-## Differences and limits
+## Limits
 
-- There is no legacy firewall3/iptables implementation. The firewall does not unpack remote MRS databases, regenerate lists from arbitrary remote providers on a cron schedule, or implement an independent pre-routing interpreter for every source policy. Use normal capture for those policies and let Concord evaluate them.
+- The router requires fw4. The optional Linux VPS uses iptables for Hysteria 2 port hopping. The firewall does not unpack remote MRS databases, regenerate lists from arbitrary remote providers on a cron schedule, or implement an independent pre-routing interpreter for every source policy. Use normal capture for those policies and let Concord evaluate them.
 - The service owns the controller and inbound ports. The profile does not select another external dashboard, install Mihomo binaries, or change the router's global DNS settings. The LuCI view supports English and Russian. Third-party core messages and user content retain their original language.
 - Router-side DNS interception is limited to the selected client interfaces. Devices using a VPN, encrypted DNS, or their own IPv6 path can behave differently. Keep local administration access while testing.
