@@ -24,10 +24,10 @@ CATALOG = Path(NAME) / "rootfs/opt/concord-clash/catalog"
 SOURCE = "https://github.com/daniil5uvorov/concord-openwrt/releases/download"
 
 
-def checked_catalog():
+def checked_catalog(text=None):
     records = {}
     versions = set()
-    for line in CATALOG.read_text().splitlines():
+    for line in (CATALOG.read_text() if text is None else text).splitlines():
         arch, protocols, packing, size, digest, url = line.split()
         tag, filename = url.split("/")[-2:]
         versions.add(tag)

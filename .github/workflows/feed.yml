@@ -1,0 +1,92 @@
+name: Sign LuCI feed
+on:
+  workflow_run:
+    workflows: ['LuCI for OpenWrt']
+    types: [completed]
+  schedule:
+    - cron: '41 */6 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: concord-feed
+jobs:
+  check:
+    if: >-
+      github.repository == 'daniil5uvorov/concord-clash' && github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.event != 'pull_request' &&
+        startsWith(github.event.workflow_run.head_branch, 'v')))
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git show origin/feed:opkg/Packages > "$RUNNER_TEMP/Packages"
+          python3 packaging/plan-feed.py "$RUNNER_TEMP/Packages" >> "$GITHUB_OUTPUT"
+  sign:
+    needs: check
+    if: needs.check.outputs.publish == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment: feed-signing
+    timeout-minutes: 12
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Fetch verified release files and set up signing tools
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          git worktree add --detach public origin/feed
+          test "$(git rev-parse "refs/tags/$TAG")" = "$(git rev-parse "$TAG^{commit}")"
+          git merge-base --is-ancestor "$TAG" HEAD
+          gh release download "$TAG" -D dist -p SHA256SUMS -p '*_all.ipk' -p '*.noarch.apk'
+          test -s "dist/luci-app-concord-clash_${TAG#v}-r1_all.ipk"
+          test -s "dist/luci-app-concord-clash-${TAG#v}-r1.noarch.apk"
+          git clone -q https://github.com/openwrt/usign.git "$RUNNER_TEMP/usign-src"
+          git -C "$RUNNER_TEMP/usign-src" checkout c4c72b1b07945ee192361dc751291a7c98d6adcd
+          cmake -S "$RUNNER_TEMP/usign-src" -B "$RUNNER_TEMP/usign-build"
+          cmake --build "$RUNNER_TEMP/usign-build"
+          docker run --rm alpine:3.23 sh -ec 'apk add --no-cache apk-tools-static >&2; cat /sbin/apk.static' > "$RUNNER_TEMP/apk"
+          chmod +x "$RUNNER_TEMP/apk"
+      - name: Sign both indexes with the main-only environment keys
+        env:
+          OPKG_KEY: ${{ secrets.OPKG_SIGNING_KEY }}
+          APK_KEY: ${{ secrets.APK_SIGNING_KEY }}
+        run: |
+          set -eu
+          keys=$(mktemp -d)
+          trap 'rm -rf "$keys"' EXIT
+          (umask 077; printf '%s\n' "$OPKG_KEY" > "$keys/opkg.key"; printf '%s\n' "$APK_KEY" > "$keys/apk.key")
+          unset OPKG_KEY APK_KEY
+          cp public/opkg.pub public/apk.pem "$keys/"
+          USIGN="$RUNNER_TEMP/usign-build/usign" python3 packaging/feed.py dist stage "$keys"
+          sudo env APK="$RUNNER_TEMP/apk" sh packaging/feed-apk.sh stage "$keys/apk.key"
+          sudo chown -R "$(id -u):$(id -g)" stage
+      - name: Publish only new versions and retain cached packages
+        if: needs.check.outputs.publish == 'true'
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          cd public
+          cp ../stage/opkg/* opkg/
+          cp ../stage/apk/* apk/
+          sha256sum concord-clash-feed.* apk.pem opkg.pub concord-clash.list opkg/* apk/* >SHA256SUMS
+          git add SHA256SUMS apk opkg
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Publish signed indexes for Concord Clash $TAG"
+          git push origin HEAD:feed

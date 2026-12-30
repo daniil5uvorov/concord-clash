@@ -5,6 +5,11 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: Publish a version tag after checks
+        default: false
 permissions:
   contents: read
 jobs:
@@ -69,7 +74,7 @@ jobs:
           if-no-files-found: error
   publish:
     needs: package
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: (github.event_name == 'push' || inputs.publish) && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -84,4 +89,4 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag \
             --title "Concord Clash $GITHUB_REF_NAME" \
-            --notes "Use the universal _all.ipk on OpenWrt 24.10 or .noarch.apk on 25.12. Architecture-specific packages include Popular. All packages include MetaCubeXD. Core releases https://github.com/daniil5uvorov/concord-openwrt/releases" dist/*
+            --notes "[Install from the signed feed](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/feed.md). The universal package selects a core for your firmware and supports automatic or manual UPX selection. Architecture-specific packages include Popular UPX. Standalone APKs are unsigned. [Core releases](https://github.com/daniil5uvorov/concord-openwrt/releases)." dist/*

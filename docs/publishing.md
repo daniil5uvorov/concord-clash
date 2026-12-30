@@ -1,6 +1,14 @@
 # Publishing a feed update
 
-The `feed` branch is independent of the release workflows. Publish only verified app releases. Signing happens manually on a trusted host. Keep both signing keys outside the repository and back them up securely. The feed key ID and public key hash in [the installation guide](feed.md) must stay stable across releases.
+The [catalog workflow](../.github/workflows/catalog.yml) checks the latest stable OpenWrt core release hourly. It verifies the complete matrix, sizes, digests and URLs against GitHub release metadata before updating the catalog and creating the next patch tag. It dispatches the build workflow for this tag explicitly.
+
+After a successful versioned build, [the feed workflow](../.github/workflows/feed.yml) checks for a newer stable app release. A six-hour schedule covers missed events. The signing job runs from main using the protected `feed-signing` environment and its two secrets, `OPKG_SIGNING_KEY` and `APK_SIGNING_KEY`. It only accepts release tags from the main branch history and releases published by the build bot. Manually triggering it on an already published version checks signing without replacing files. Keep private keys outside git and back them up securely.
+
+An incompatible upstream release or failed build requires investigation. Retry transient failures in Actions. If a dispatch failed after creating a tag, run the build workflow on that tag with publishing enabled.
+
+## Manual recovery
+
+Publish only verified app releases from a trusted host. The feed key ID and public key hash in [the installation guide](feed.md) must stay stable across releases.
 
 1. Download a single release into a clean directory, including its `SHA256SUMS`, universal IPK and universal APK. Verify the release and confirm the tag before signing.
 2. On a trusted Linux build host with Python 3, OpenWrt usign and the full apk-tools 3 suite, stage the feed and verify both signatures. The key directory contains `opkg.key` and `opkg.pub` for usign, plus `apk.key` and `apk.pem` for apk-tools. The latter pair uses prime256v1. Use a disposable build environment with root file ownership for the APK bootstrap.

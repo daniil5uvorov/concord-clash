@@ -1,0 +1,35 @@
+name: Track OpenWrt core releases
+on:
+  schedule:
+    - cron: '47 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: write
+concurrency: concord-catalog
+jobs:
+  sync:
+    if: github.repository == 'daniil5uvorov/concord-clash' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        run: python3 packaging/update.py --apply >> "$GITHUB_OUTPUT"
+      - if: steps.plan.outputs.tag
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          CORE: ${{ steps.plan.outputs.core }}
+        run: |
+          python3 -m unittest discover tests
+          node tests/ui.cjs
+          sh tests/arch.sh
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add README.md packaging/package.py packaging/make-apk.sh luci-app-concord-clash/Makefile luci-app-concord-clash/rootfs/opt/concord-clash/catalog
+          git commit -m "Pin Concord OpenWrt $CORE for LuCI $TAG"
+          git tag "$TAG"
+          git push --atomic origin HEAD:main "refs/tags/$TAG"
+          gh workflow run build.yml --ref "$TAG" -f publish=true
