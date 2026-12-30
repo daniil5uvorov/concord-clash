@@ -2,6 +2,14 @@
 
 ## LuCI v0.2.1
 
+We verified the manifest signature and compared the 16 IPKs, 16 APKs and supporting assets in [v0.2.1](https://github.com/daniil5uvorov/concord-clash/releases/tag/v0.2.1) against their published SHA-256 digests. Both guests upgraded from v0.2.0 using the [public signed feed](https://github.com/daniil5uvorov/concord-clash/tree/36b338a46528f88eda6067505f8b2fb06a0d0cb0).
+
+* **OpenWrt 25.12.2 ARM64, apk.** Update all kept the running Full core's PID. HTTPS through Hysteria 2 returned HTTP 200 after the update. All seven tabs passed browser checks in English and Russian at 320, 390, 600, 768 and 1280 pixels.
+* **OpenWrt 24.10.8 x86-64, opkg.** Update app retained the stopped Popular UPX core. Tests with the published package verified MetaCubeXD authentication, invalid YAML rejection, client DNS, routing, logs and cleanup in TUN, mixed and TPROXY modes with Fake-IP.
+* **Separate first run on 24.10.8.** The installer from install-v2 installed the signed universal package. Both wizard steps passed layout checks in both languages. With enough space available the wizard installed uncompressed Popular and offered SSH tools on demand.
+
+The SHA-256 digests of the profile, mode, core binary, build selection and dashboard secret matched before and after each upgrade. Both update checks then reported v0.2.1-r1 and core release v0.1.3 with no pending update. These were local QEMU guests. Public hosting firewalls and physical routers were outside this test.
+
 In a browser test on OpenWrt 25.12.2, we dropped the HTTP response after each of four operations reached the router. These were SSH key preparation, deployment, fetching the generated credentials and applying the profile. LuCI recovered the matching job and repeated only the read. The browser issued one deployment. The connection test reached example.org through Hysteria 2. The VPS kept one port redirect and removed the temporary SSH authorization. The router cleared the temporary result after applying the profile.
 
 ## LuCI v0.2.0
