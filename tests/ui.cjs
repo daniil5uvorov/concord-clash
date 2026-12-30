@@ -143,3 +143,17 @@ const plain=CCYaml.parse(back.serialize());
 assert.equal(plain.dns.enable,false);
 assert.equal(plain.tun.enable,false);
 assert.ok(!plain['proxy-providers'].subscription.header['x-hwid']);
+
+const langModule=Function('globalThis','localStorage','CCYaml',js.split('return view.extend')[0]+';return {locale,serviceText,subscription,profileModel}');
+const localized=(lang,saved)=>langModule({document:{documentElement:{lang}}},{getItem:()=>saved},CCYaml);
+assert.equal(localized('ru-RU').locale,'ru');
+assert.equal(localized('fr').locale,'en');
+assert.equal(localized('en','ru').locale,'ru');
+const english=localized('ru','en');
+assert.equal(english.serviceText('Загружаю и проверяю ядро (512 КиБ)'),'Downloading and verifying the core (512 KiB)');
+assert.equal(english.serviceText('Проверяю профиль'),'Checking profile');
+assert.equal(english.serviceText('User list: Проверяю профиль'),'User list: Проверяю профиль');
+assert.throws(()=>english.subscription('https://%'),/HTTPS/);
+assert.throws(()=>localized('en','ru').subscription('no'),/подписку/);
+const customNames='proxy-groups: [{name: Москва, type: select, proxies: [DIRECT]}]\nrules: ["MATCH,Москва"]\n';
+assert.equal(english.profileModel(customNames).fallback,'Москва');

@@ -32,24 +32,25 @@ If your router cannot reach GitHub, download a package with the exact `DISTRIB_A
 ## First setup
 
 1. If you installed from the feed, skip to step 2. For manual installation, verify the file against `SHA256SUMS` from the release. In LuCI, open **System → Software** or **Packages**, update the package lists and upload the file. The packages are outside the official OpenWrt feed. The APK files on the release page are unsigned. On OpenWrt 25.12, use the signed feed above to install through LuCI.
-2. Open **Services → Concord Clash**. Select **Popular**, **Extended** or **Full** and press the install button. The wizard displays the download size and checks the available space. If your package includes a core, you can go straight to the configuration step.
-3. Enter an HTTPS URL for a Clash subscription or paste a trusted YAML configuration. Remove `external-controller`, `external-ui`, `secret`, `allow-lan`, `mixed-port` and `tproxy-port` from imported YAML. The wizard sets these fields. The sample DIRECT profile sends traffic directly.
-4. Choose local mode first, then validate and start the service. Open **MetaCubeXD** from LuCI to check your nodes and proxy groups.
-5. To route traffic from LAN devices, open Settings and select LAN mode. Check automatic startup there. The Stop button also disables automatic startup.
+2. Open **Services → Concord Clash**. Install **Popular**, **Extended** or **Full** according to the protocols in your subscription. The wizard detects the processor and chooses the compression format. Packages with a bundled core skip this step.
+3. Paste your HTTPS Clash subscription link. Choose **Wi-Fi and wired devices** to capture IPv4 traffic from connected devices or **Router only** for a local HTTP/SOCKS5 proxy on `127.0.0.1:7890`. Router only is the default on a fresh install.
+4. Click **Check and start**. Confirm LAN capture if prompted. Open **MetaCubeXD** from Overview and choose a server in the **Proxy** group.
 
-The current wizard uses Russian labels. The three profile names are the same in all packages.
+For a custom profile, open **YAML editor** instead. Remove `external-controller`, `external-ui`, `secret`, `allow-lan`, `mixed-port` and `tproxy-port` from imported YAML. The wizard sets these fields. The sample DIRECT profile sends traffic directly. **Stop** also disables automatic startup.
+
+The interface follows the LuCI page language and falls back to English for unsupported locales. Switch between English and Russian in the header. Each browser remembers its own choice. Expand **What do these options do?** in Settings for guidance. [See the mobile subscription step](docs/subscription-mobile.png).
 
 ## Managing an existing profile
 
-After setup, open **Services → Concord Clash**. Navigation labels below follow the Russian UI. See the [list editor](docs/routing-lists.png), [desktop settings](docs/settings.png) and [mobile settings](docs/settings-mobile.png).
+After setup, open **Services → Concord Clash**. See the [list editor](docs/routing-lists.png), [desktop settings](docs/settings.png) and [mobile settings](docs/settings-mobile.png).
 
-- **Списки** creates local domain and IPv4/CIDR lists. Paste one entry per line or import a TXT file. `example.org` includes subdomains. Use `=example.org` for one exact host. Choose a proxy group, an individual outbound, DIRECT or REJECT. Use the MATCH selector for all other traffic. Put exceptions above broader lists.
-- **YAML** shows the same draft. Each local list gets a text file in `/opt/concord-clash/lst/`, a file provider in `rule-providers` and a matching `RULE-SET` in `rules`. The app copies the files into the runtime directory before loading Concord. Changing a route there updates the form. Disabling a list keeps its file and removes the active rule. To migrate v0.1.4 inline `cc-*` domain and IPv4 lists, open **Списки**, review them and click **Сохранить и применить**. Existing keys and actions are retained. For backups, include both `profile.yaml` and `lst/`. Imported providers retain their sources. Edit complex rules and multi-route providers in YAML.
-- **Подписка** updates a wizard subscription without losing the lists. Replacing a custom YAML profile with a subscription creates a fresh profile.
-- **Настройки** selects the capture mode, interfaces, Fake-IP settings, routing mode, startup, domain sniffing, QUIC blocking, TCP concurrency, unified delay, subscription interval, storage and logging level. Use rule mode to apply lists.
-- **Журнал** follows Concord traffic in RAM. Choose `info` to see destinations, matching rules and outbound nodes. The display refreshes every two seconds. Uncheck **Записывать трафик** in settings to select `silent` and stop recording. Pausing the display alone does not stop recording. Avoid sharing logs or profiles publicly.
+- **Lists** creates local domain and IPv4/CIDR lists. Paste one entry per line or import a TXT file. `example.org` includes subdomains. Use `=example.org` for one exact host. Choose a proxy group, an individual outbound, DIRECT or REJECT. Use the MATCH selector for all other traffic. Put exceptions above broader lists.
+- **YAML** shows the same draft. Each local list gets a text file in `/opt/concord-clash/lst/`, a file provider in `rule-providers` and a matching `RULE-SET` in `rules`. The app copies the files into the runtime directory before loading Concord. Changing a route there updates the form. Disabling a list keeps its file and removes the active rule. To migrate v0.1.4 inline `cc-*` domain and IPv4 lists, open **Lists**, review them and click **Save and apply**. Existing keys and actions are retained. For backups, include both `profile.yaml` and `lst/`. Imported providers retain their sources. Edit complex rules and multi-route providers in YAML.
+- **Subscription** updates a wizard subscription without losing the lists. Replacing a custom YAML profile with a subscription creates a fresh profile.
+- **Settings** selects the capture mode, interfaces, Fake-IP settings, routing mode, startup, domain sniffing, QUIC blocking, TCP concurrency, unified delay, subscription interval, storage and logging level. Use rule mode to apply lists.
+- **Log** follows Concord traffic in RAM. Choose `info` to see destinations, matching rules and outbound nodes. The display refreshes every two seconds. Uncheck **Record traffic** in settings to select `silent` and stop recording. Pausing the display alone does not stop recording. Avoid sharing logs or profiles publicly.
 
-Use **Сохранить и применить** to validate the draft and apply it. List-only changes reload the running core through its controller. The YAML tab also offers a live reload for compatible edits. Changes to network settings, subscription providers or the log level require a service restart and can briefly interrupt traffic. On the first upgrade from 0.1.2 or 0.1.3, start the service or apply settings once to start the new log collector. Refresh the browser cache if the old wizard is still visible.
+Use **Save and apply** to validate the draft and apply it. List-only changes reload the running core through its controller. The YAML tab also offers a live reload for compatible edits. Changes to network settings, subscription providers or the log level require a service restart and can briefly interrupt traffic. On the first upgrade from 0.1.2 or 0.1.3, start the service or apply settings once to start the new log collector. Refresh the browser cache if the old wizard is still visible.
 
 The browser editor uses [yaml 2.9.1](https://github.com/eemeli/yaml) under MIT. Its license ships beside the local browser bundle. To rebuild it, use esbuild 0.27.4 with `node_modules/yaml/browser/index.js --bundle --platform=browser --global-name=CCYaml --minify`.
 
@@ -67,9 +68,9 @@ Every profile supports VLESS with REALITY and XHTTP together. Set `network: xhtt
 
 On ARM64 and x86-64, the wizard selects the uncompressed binary when there is enough free space for the selected profile plus a 1 MiB reserve. Otherwise it selects UPX. If neither format fits, the wizard shows the shortfall and disables installation.
 
-Toggle **UPX** to override the choice. The sizes update immediately. Your choice stays in effect as you switch profiles until you click **Автовыбор** (automatic selection) or leave the screen. An explicit choice is never silently replaced. ARMv7 and i686 only have UPX builds.
+Open **Storage and UPX** and toggle **Use UPX compression** to override the choice. The sizes update immediately. Your choice stays in effect as you switch profiles until you click **Use automatic selection** or reload the page. An explicit choice is never silently replaced. ARMv7 and i686 only have UPX builds.
 
-Use **Сменить ядро** (change core) to change the format of an existing installation. Updating the LuCI package alone does not decompress the installed core.
+Use **Change core** to change the format of an existing installation. Updating the LuCI package alone does not decompress the installed core.
 
 ![Choosing a profile in LuCI](docs/wizard-mobile.png)
 

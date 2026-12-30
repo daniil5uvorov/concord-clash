@@ -62,3 +62,9 @@ In LuCI, the test edited the old inline domain list, selected TUN, enabled Fake-
 On an OpenWrt 24.10.8 x86-64 VM with the Bootstrap theme, the Chrome test measured a 13 px vertical offset between the recording checkbox and the log level selector before the fix and 0 px afterwards. It checked the four capture modes at viewport widths of 320, 390, 600, 768 and 1280 px, including the expanded Fake-IP and HWID controls. These are browser viewport tests, not physical phone tests.
 
 To reproduce, use a disposable passwordless LuCI VM on localhost with an installed core and a test subscription. Install Chrome and make `playwright-core` available to Node. Run `LUCI_PORT=18089 node tests/settings-layout.cjs`. The test only changes the draft and never applies it.
+
+## LuCI v0.1.8
+
+The Chrome test covered the first-run wizard and all seven tabs in English and Russian on an OpenWrt 24.10.8 x86-64 VM. At widths of 320, 390, 600, 768 and 1280 px it checked for overflow, including the list editor and expanded help. It changed languages while editing a test subscription and while choosing the core bundle. On OpenWrt 25.12.2 ARM64 a separate 375 × 812 touch viewport test started a local DIRECT profile through the YAML editor and returned to Overview after visiting Subscription.
+
+Run `node tests/tabs.cjs` with the same local setup as the v0.1.7 check, using a disposable test subscription. Use `STATE=core` before installing the core and `STATE=setup` with a core but no profile. The optional `SHOTS` prefix writes screenshots, including the YAML editor. Use dummy data only.

@@ -9,9 +9,14 @@ const assert = require('node:assert/strict');
         const page = await browser.newPage({viewport:{width:1280,height:2250}});
         page.setDefaultTimeout(12000);
         const port = Number(process.env.LUCI_PORT || 18089);
+        await page.addInitScript(()=>localStorage.setItem('concord-clash.language','ru'));
         await page.goto('http://127.0.0.1:'+port+'/cgi-bin/luci/admin/services/concord-clash');
-        if (await page.locator('input[name=luci_username]').count())
-            await page.locator('button.cbi-button-positive').first().click();
+        if (await page.locator('input[name=luci_username]').count()) {
+            // Bootstrap can leave the login form hidden when resources time out on first boot.
+            const login=page.locator('button.cbi-button-positive').first();
+            if (!await login.waitFor({timeout:4000}).then(()=>true,()=>false)) await page.reload();
+            await login.click();
+        }
         await page.locator('.cc-nav').getByText('Настройки',{exact:true}).click();
         const panel = page.locator('.cc-panel');
         const field = name => panel.locator('label').filter({hasText:name}).locator('select');

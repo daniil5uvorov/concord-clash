@@ -4,14 +4,26 @@
 'require rpc';
 'require ui';
 
+// The language preference belongs to this browser, never to the router profile.
+const languageKey='concord-clash.language';
+function language() {
+    let saved;
+    try { saved=localStorage.getItem(languageKey); } catch (_) {}
+    if (['en','ru'].includes(saved)) return saved;
+    const hint=globalThis.document?.documentElement?.lang || globalThis.navigator?.language || 'en';
+    return /^ru(?:[-_]|$)/i.test(hint) ? 'ru' : 'en';
+}
+let locale=language();
+const tr=(english,russian)=>locale==='ru' ? russian : english;
+
 const base = '/opt/concord-clash/';
 const helper = '/usr/libexec/concord-clash';
 const architectures = {aarch64: 'ARM64 / ARMv8', x86_64: 'x86-64', armv7: 'ARMv7', i686: 'x86 / i686'};
-const categories = {
-    popular: ['Popular', 'VLESS · REALITY · XHTTP, Hysteria 2, AnyTLS, Naive и WireGuard / AmneziaWG.'],
-    extended: ['Extended', 'Всё из Popular плюс Shadowsocks, TUIC, OpenVPN, Mieru и MASQUE.'],
-    full: ['Full', 'Всё из Extended плюс VMess, Trojan, HTTP, SOCKS5, SSH, SSR, Hysteria, Gost Relay, Snell и ShadowQUIC.']
-};
+const bundles = () => ({
+    popular: ['Popular', tr('VLESS · REALITY · XHTTP, Hysteria 2, AnyTLS, Naive and WireGuard / AmneziaWG.','VLESS · REALITY · XHTTP, Hysteria 2, AnyTLS, Naive и WireGuard / AmneziaWG.')],
+    extended: ['Extended', tr('Popular plus Shadowsocks, TUIC, OpenVPN, Mieru and MASQUE.','Всё из Popular плюс Shadowsocks, TUIC, OpenVPN, Mieru и MASQUE.')],
+    full: ['Full', tr('Extended plus VMess, Trojan, HTTP, SOCKS5, SSH, SSR, Hysteria, Gost Relay, Snell and ShadowQUIC.','Всё из Extended плюс VMess, Trojan, HTTP, SOCKS5, SSH, SSR, Hysteria, Gost Relay, Snell и ShadowQUIC.')]
+});
 
 function coreChoice(text, arch, category, freeKiB, override) {
     const sizes = {};
@@ -39,8 +51,10 @@ function dashboard(host, secret) {
 }
 
 function subscription(url) {
-    if (!/^https:\/\/[^\s]+$/i.test(url) || !new URL(url).hostname)
-        throw new Error('Вставьте HTTPS-ссылку на подписку Clash.');
+    let host;
+    try { host=new URL(url).hostname; } catch (_) {}
+    if (!/^https:\/\/[^\s]+$/i.test(url) || !host)
+        throw new Error(tr('Enter an HTTPS link to a Clash subscription.','Вставьте HTTPS-ссылку на подписку Clash.'));
     return [
         '# Concord Clash subscription', 'mode: rule', 'log-level: info', 'ipv6: false',
         'sniffer:', '  enable: true', '  sniff:', '    TLS:', '      ports: [443, 8443]',
@@ -59,7 +73,7 @@ function listLines(kind, text) {
     for (let [i,line] of text.split(/\r?\n/).entries()) {
         line = line.trim();
         if (!line || line.startsWith('#')) continue;
-        const invalid = () => { throw new Error('Проверьте строку ' + (i+1) + ' в списке.'); };
+        const invalid = () => { throw new Error(tr('Check line ','Проверьте строку ') + (i+1) + tr(' in the list.',' в списке.')); };
         if (kind === 'ipcidr') {
             if (!/^\d{1,3}(\.\d{1,3}){3}(\/\d{1,2})?$/.test(line)) invalid();
             const [ip,bits='32'] = line.split('/');
@@ -76,14 +90,14 @@ function listLines(kind, text) {
             lines.add(prefix + ascii);
         }
     }
-    if (!lines.size) throw new Error('Добавьте хотя бы одну запись в список.');
+    if (!lines.size) throw new Error(tr('Add at least one entry.','Добавьте хотя бы одну запись в список.'));
     return [...lines];
 }
 
 function parseProfile(source) {
     const doc = CCYaml.parseDocument(source, {prettyErrors:false});
     if (doc.errors.length || !CCYaml.isMap(doc.contents))
-        throw new Error('Проверьте синтаксис в редакторе YAML.');
+        throw new Error(tr('Check the syntax in the YAML editor.','Проверьте синтаксис в редакторе YAML.'));
     return doc;
 }
 
@@ -92,7 +106,7 @@ function readLists(text) {
     const files=new Map();
     for (const part of text.split(/^@@list /m).slice(1)) {
         const pos=part.indexOf('\n');
-        if (pos<0) throw new Error('Не удалось прочитать список');
+        if (pos<0) throw new Error(tr('Could not read the list','Не удалось прочитать список'));
         files.set(part.slice(0,pos),part.slice(pos+1).trimEnd());
     }
     return files;
@@ -100,7 +114,7 @@ function readLists(text) {
 function packLists(text,files) {
     let output='@@concord-lists-v1\n';
     for (const [file,body] of files) {
-        if (!/^[^/\r\n]+\.txt$/.test(file) || /^@@(list |profile$)/m.test(body)) throw new Error('Проверьте файл списка.');
+        if (!/^[^/\r\n]+\.txt$/.test(file) || /^@@(list |profile$)/m.test(body)) throw new Error(tr('Check the list file.','Проверьте файл списка.'));
         output+='@@list '+file+'\n'+body.trimEnd()+'\n';
     }
     return output+'@@profile\n'+text.trim()+'\n';
@@ -110,7 +124,7 @@ function profileModel(source,files=new Map(),lan='127.0.0.1',transport='lan') {
     const doc = parseProfile(raw);
     const data = doc.toJS({maxAliasCount:100});
     const rules = data.rules || [];
-    if (!Array.isArray(rules) || rules.some(v=>typeof v!=='string')) throw new Error('В YAML нужен список rules.');
+    if (!Array.isArray(rules) || rules.some(v=>typeof v!=='string')) throw new Error(tr('The YAML profile needs a rules array.','В YAML нужен список rules.'));
     const providers = data['rule-providers'] || {};
     const targets = [...new Set([...(data['proxy-groups']||[]).map(g=>g.name),'DIRECT','REJECT',
         ...(data.proxies||[]).map(p=>p.name)])].filter(n=>typeof n==='string' && !/[,\r\n]/.test(n));
@@ -171,12 +185,12 @@ function profileModel(source,files=new Map(),lan='127.0.0.1',transport='lan') {
         const nextFiles=new Map(files);
         if (!out.has('rules')) out.set('rules',out.createNode([]));
         const seq=out.get('rules');
-        if (!CCYaml.isSeq(seq)) throw new Error('Для редактирования раскройте ссылку rules в YAML.');
+        if (!CCYaml.isSeq(seq)) throw new Error(tr('Expand the rules alias in YAML before editing.','Для редактирования раскройте ссылку rules в YAML.'));
         const priority=[], removed=new Set(), off=[], used=new Set();
         for (const {key,managed,filename} of originalLists) {
             if (managed && !lists.some(l=>l.key===key)) {
                 if (filename) nextFiles.delete(filename);
-                if (links.get(key)===null) throw new Error('Список участвует в нескольких правилах.');
+                if (links.get(key)===null) throw new Error(tr('Multiple rules use this list.','Список участвует в нескольких правилах.'));
                 out.deleteIn(['rule-providers',key]);
                 if (links.has(key)) removed.add(links.get(key).index);
             }
@@ -186,13 +200,13 @@ function profileModel(source,files=new Map(),lan='127.0.0.1',transport='lan') {
             const own=!l.key || l.managed;
             const key=own ? l.name.trim() : l.key;
             if (own && (!listName.test(l.name.trim()) || used.has(key) ||
-                (key!==l.key && Object.hasOwn(providers,key)))) throw new Error('Имя списка должно быть уникальным. Используйте буквы, цифры, дефис или подчёркивание.');
+                (key!==l.key && Object.hasOwn(providers,key)))) throw new Error(tr('Use a unique name with letters, digits, hyphens or underscores.','Имя списка должно быть уникальным. Используйте буквы, цифры, дефис или подчёркивание.'));
             used.add(key);
-            if (!targets.includes(l.target)) throw new Error('Выберите маршрут для списка.');
+            if (!targets.includes(l.target)) throw new Error(tr('Choose a route for the list.','Выберите маршрут для списка.'));
             if (own && l.key && key!==l.key && out.hasIn(['rule-providers',l.key])) out.deleteIn(['rule-providers',l.key]);
             if (own || l.filename) {
                 const file=own?key+'.txt':l.filename;
-                if (file!==l.filename && files.has(file)) throw new Error('Файл '+file+' уже существует.');
+                if (file!==l.filename && files.has(file)) throw new Error(tr('File ','Файл ')+file+tr(' already exists.',' уже существует.'));
                 if (l.filename && l.filename!==file) nextFiles.delete(l.filename);
                 if (l.migrate || !l.key || l.text!==l.original || file!==l.filename) {
                     const body=l.migrate && l.text===l.original ? providers[l.key].payload.join('\n') :
@@ -234,7 +248,7 @@ function profileModel(source,files=new Map(),lan='127.0.0.1',transport='lan') {
             }
             if (settings.interval!==initial.interval) {
                 if (!Number.isInteger(settings.interval) || settings.interval<60 || settings.interval>604800)
-                    throw new Error('Интервал обновления — от 60 до 604800 секунд.');
+                    throw new Error(tr('Set the refresh interval between 60 and 604800 seconds.','Интервал обновления — от 60 до 604800 секунд.'));
                 out.setIn(['proxy-providers','subscription','interval'],settings.interval);
             }
         }
@@ -246,18 +260,18 @@ function profileModel(source,files=new Map(),lan='127.0.0.1',transport='lan') {
         }
         if (s.transport!==initial.transport || s.mtu!==initial.mtu) {
             if (['mixed','tun'].includes(s.transport)) {
-                if (!Number.isInteger(s.mtu) || s.mtu<1280 || s.mtu>9000) throw new Error('MTU должен быть от 1280 до 9000.');
+                if (!Number.isInteger(s.mtu) || s.mtu<1280 || s.mtu>9000) throw new Error(tr('MTU must be between 1280 and 9000.','MTU должен быть от 1280 до 9000.'));
                 out.set('tun',out.createNode({...data.tun,enable:true,device:'cc-tun',mtu:s.mtu,
                     'auto-route':false,'auto-redirect':false,'auto-detect-interface':false}));
             } else if (data.tun?.enable) out.setIn(['tun','enable'],false);
         }
-        if (s.fake && s.transport==='local') throw new Error('Для Fake-IP выберите перехват LAN или выключите Fake-IP.');
+        if (s.fake && s.transport==='local') throw new Error(tr('Enable LAN capture or turn off Fake-IP.','Для Fake-IP выберите перехват LAN или выключите Fake-IP.'));
         if (s.fake) {
-            if (!/^198\.(18|19)\.\d{1,3}\.\d{1,3}\/(1[5-9]|2[0-8])$/.test(s.range)) throw new Error('Выберите диапазон внутри 198.18.0.0/15 с префиксом от /15 до /28.');
+            if (!/^198\.(18|19)\.\d{1,3}\.\d{1,3}\/(1[5-9]|2[0-8])$/.test(s.range)) throw new Error(tr('Choose a range inside 198.18.0.0/15 with a prefix between /15 and /28.','Выберите диапазон внутри 198.18.0.0/15 с префиксом от /15 до /28.'));
             listLines('ipcidr',s.range);
             const filter=lines(s.dnsFilter);
             const ns=lines(s.resolvers);
-            if (!ns.length) throw new Error('Укажите DNS-сервер.');
+            if (!ns.length) throw new Error(tr('Enter a DNS server.','Укажите DNS-сервер.'));
             if (!initial.fake || ['range','dnsMode','dnsFilter','resolvers'].some(k=>s[k]!==initial[k]) || !/^# cc-dns: fake$/m.test(source)) {
                 out.set('dns',out.createNode({...data.dns,enable:true,ipv6:false,listen:lan+':7874',
                     'enhanced-mode':'fake-ip','fake-ip-range':s.range,'fake-ip-filter-mode':s.dnsMode,
@@ -287,13 +301,13 @@ function profileModel(source,files=new Map(),lan='127.0.0.1',transport='lan') {
             for (const [key,p] of Object.entries(data['proxy-providers']||{})) {
                 if (p.type!=='http') continue;
                 if (s.hwid && !initial.hwid && Object.keys(p.header||{}).some(k=>['x-hwid','x-device-os','x-ver-os','x-device-model','user-agent'].includes(k.toLowerCase())))
-                    throw new Error('Провайдер уже содержит собственные заголовки устройства. Проверьте раздел header в YAML.');
+                    throw new Error(tr('The provider already sets device headers. Check header in YAML.','Провайдер уже содержит собственные заголовки устройства. Проверьте раздел header в YAML.'));
                 const path=['proxy-providers',key,'header'];
                 const fields={'x-hwid':m.device?.id,'x-device-os':s.os,'x-ver-os':m.device?.version,
                     'x-device-model':m.device?.model,'User-Agent':s.agent};
                 for (const [name,val] of Object.entries(fields)) {
                     if (s.hwid) {
-                        if (!val || /[\r\n]/.test(val)) throw new Error('Проверьте параметры HWID.');
+                        if (!val || /[\r\n]/.test(val)) throw new Error(tr('Check the HWID settings.','Проверьте параметры HWID.'));
                         out.setIn([...path,name],out.createNode([val]));
                     } else if (initial.hwid) out.deleteIn([...path,name]);
                 }
@@ -302,7 +316,7 @@ function profileModel(source,files=new Map(),lan='127.0.0.1',transport='lan') {
         if (!s.boot) flag('autostart','off');
         const devs=(s.exclude||s.iface).split(',').filter(Boolean);
         if (devs.some(v=>!(/^[a-zA-Z0-9_.-]{1,15}$/.test(v) || (s.exclude && v==='@wan'))))
-            throw new Error('Некорректный интерфейс.');
+            throw new Error(tr('Invalid interface.','Некорректный интерфейс.'));
         flag(s.exclude?'exclude':'interface',devs.join(','));
         flag('disabled',off.length?JSON.stringify(off):'');
         const meta=flags.join('');
@@ -311,9 +325,61 @@ function profileModel(source,files=new Map(),lan='127.0.0.1',transport='lan') {
     }
 }
 
+// Keep raw profiles, list entries and connection payloads out of translation.
+const serviceMessages=new Map([
+    ['Ожидаю узлы подписки. Проверьте адрес и протоколы.','Waiting for subscription servers. Check the URL and supported protocols.'],
+    ['Проверьте интерфейсы, правила и таблицы маршрутизации','Check the interfaces, rules and routing tables'],
+    ['Не удалось остановить Concord','Could not stop Concord'],
+    ['Некорректный файл списка','Invalid list file'],
+    ['Повреждён пакет списков','Damaged list archive'],
+    ['Профиль пуст','The profile is empty'],
+    ['Неверный режим','Invalid mode'],
+    ['Требуются профиль и ядро','Both a profile and a core are required'],
+    ['Удалите параметры контроллера, портов и allow-lan. Их задаёт мастер.','Remove the controller, ports and allow-lan from your profile. The wizard sets them.'],
+    ['Установите kmod-tun в настройках','Install kmod-tun in Settings'],
+    ['В профиле отсутствует раздел tun','The profile has no tun section'],
+    ['Fake-IP требует перехвата LAN','Fake-IP requires LAN capture'],
+    ['Проверяю профиль','Checking profile'],
+    ['Состояние службы изменилось. Обновите страницу.','The service state changed. Reload the page.'],
+    ['Применяю правила без остановки ядра','Applying rules without restarting the core'],
+    ['Concord не подтвердил обновление правил. Проверьте журнал.','Concord did not confirm the rule update. Check the log.'],
+    ['Запускаю Concord','Starting Concord'],
+    ['Запуск не удался. Проверьте журнал и занятость портов.','Startup failed. Check the log and look for port conflicts.'],
+    ['Архитектура не поддерживается','Unsupported architecture'],
+    ['Неизвестный набор протоколов','Unknown protocol bundle'],
+    ['Неизвестный формат ядра','Unknown core format'],
+    ['Неверная ссылка в каталоге','Invalid catalog URL'],
+    ['Неверный каталог','Invalid catalog'],
+    ['Неверный размер ядра','Invalid core size'],
+    ['В этом выпуске нет подходящего ядра','No compatible core in this release'],
+    ['Не удалось получить ядро из GitHub Releases','Could not download the core from GitHub Releases'],
+    ['Ошибка SHA-256','SHA-256 verification failed'],
+    ['Не удалось сохранить предыдущее ядро','Could not back up the previous core'],
+    ['Ошибка замены ядра','Could not replace the core'],
+    ['Новое ядро не запустилось. Возвращено прежнее.','The new core failed to start. Restored the previous core.'],
+    ['Устанавливаю модуль kmod-tun из системного репозитория OpenWrt','Installing kmod-tun from the OpenWrt system feed'],
+    ['Модуль TUN недоступен для этой прошивки','The TUN module is unavailable for this firmware'],
+    ['Настройте профиль','Set up a profile'],
+    ['Ошибка запуска','Startup failed'],
+    ['Нет активной операции. Обновите статус.','No active operation. Refresh the status.'],
+    ['Операция уже выполняется','Another operation is in progress'],
+    ['Подготовка','Preparing'],
+    ['LAN IPv4 недоступен','No LAN IPv4 address available']
+]);
+function serviceText(text) {
+    if (locale==='ru') return text;
+    return text.split('\n').map(line=>serviceMessages.get(line) || line
+        .replace(/^Повтор параметра (cc-\S+)$/, 'Duplicate parameter $1')
+        .replace(/^Мало места\. Для установки нужно (\d+) КиБ\.$/, 'Not enough space. Installation requires $1 KiB.')
+        .replace(/^Загружаю и проверяю ядро \((\d+) КиБ\)$/, 'Downloading and verifying the core ($1 KiB)')
+        .replace(/^GitHub недоступен\. Установлено (.*)$/, 'GitHub unavailable. Installed version $1')
+        .replace(/^Архитектура ELF не совпадает с прошивкой (.*)$/, 'ELF architecture does not match firmware $1')
+    ).join('\n');
+}
+
 async function call(...args) {
     const res = await fs.exec(helper, args);
-    if (res.code !== 0) throw new Error(res.stderr || res.stdout || 'Команда не выполнена');
+    if (res.code !== 0) throw new Error(serviceText(res.stderr || res.stdout || tr('The command failed','Команда не выполнена')));
     return (res.stdout || '').trim();
 }
 
@@ -328,7 +394,7 @@ async function readPages(action) {
     for (let page=0;;page++) {
         const hex=await call(action,String(page));
         if (!hex) break;
-        if (hex.length%2 || /[^0-9a-f]/i.test(hex)) throw new Error('Ошибка чтения профиля.');
+        if (hex.length%2 || /[^0-9a-f]/i.test(hex)) throw new Error(tr('Could not read the profile.','Ошибка чтения профиля.'));
         const bytes=Uint8Array.from(hex.match(/../g),h=>parseInt(h,16));
         data+=decoder.decode(bytes,{stream:true});
         if (bytes.length<16384) break;
@@ -346,7 +412,7 @@ async function writeProfile(text) {
         await write(base+'profile.tmp',text.slice(i,end),384,i>0);
     }
 }
-const mib = n => (n / 1048576).toFixed(1) + ' МиБ';
+const mib = n => (n / 1048576).toFixed(1) + tr(' MiB',' МиБ');
 let editor = null;
 function loadScript(src) {
     return new Promise((resolve, reject) => {
@@ -382,10 +448,14 @@ return view.extend({
         const info = JSON.parse(raw);
         const supported = Object.hasOwn(architectures, info.arch);
         const root = E('div', {class:'cc'});
+        const more=(title,...nodes)=>E('details',{class:'cc-more'},[E('summary',{},title),...nodes]);
+        const help=(...items)=>more(tr('What do these options do?','Как работают эти параметры?'),
+            ...items.map(([name,detail])=>E('p',{},[E('strong',{},name+' '),document.createTextNode(detail)])));
         const main = E('div', {class:'cc-panel'});
         const feedback = E('div', {role:'status',class:'cc-status'});
         const notify = (text, error) => {
             feedback.textContent = text;
+            if (error || root.inert) feedback.scrollIntoView({block:'nearest'});
             feedback.classList.toggle('cc-error', !!error);
         };
         function button(label, fn, primary) {
@@ -402,10 +472,11 @@ return view.extend({
         const row = (...nodes) => E('div', {class:'cc-row'}, nodes);
         function show(title, ...nodes) {
             notify('');
+            main.dataset.tab=tab;
             main.replaceChildren(E('h3', {}, title), ...nodes);
         }
         async function action(...args) {
-            notify('Выполняю…');
+            notify(tr('Working…','Выполняю…'));
             root.inert = true;
             try {
                 if (args.length) await call('launch', ...args);
@@ -416,38 +487,76 @@ return view.extend({
                     try { reply=await call('progress'); retries=0; }
                     catch (e) {
                         if (++retries>3) throw e;
-                        notify('Восстанавливаю связь с LuCI…'); continue;
+                        notify(tr('Reconnecting to LuCI…','Восстанавливаю связь с LuCI…')); continue;
                     }
                     const [code,...lines]=reply.split('\n');
-                    const detail = lines.join('\n');
+                    const detail = serviceText(lines.join('\n'));
                     if (code === 'busy') { notify(detail); continue; }
-                    if (code !== '0') throw new Error(detail || 'Не удалось выполнить операцию. Проверьте журнал.');
+                    if (code !== '0') throw new Error(detail || tr('The operation failed. Check the log.','Не удалось выполнить операцию. Проверьте журнал.'));
                     if (['apply','reload'].includes(args[0]) && detail && detail !== '{"warnings":[]}') {
-                        ui.showModal('Профиль применён', [E('pre', {style:'white-space:pre-wrap'}, document.createTextNode(detail)),
-                            button('Продолжить', () => location.reload(), true)]);
+                        ui.showModal(tr('Profile applied','Профиль применён'), [E('pre', {style:'white-space:pre-wrap'}, document.createTextNode(detail)),
+                            button(tr('Continue','Продолжить'), () => location.reload(), true)]);
                     } else location.reload();
                     return;
                 }
             } finally { root.inert = false; }
         }
-        const summary = E('div', {class:'cc-head'}, [
-            E('div', {}, [E('h2', {}, 'Concord Clash'), para(info.firmware + '  ·  Свободно ' + mib(info.free * 1024))]),
-            E('span', {class:info.running ? 'cc-on' : 'cc-off'}, info.running ? '●  Работает' : info.installed ? 'Остановлен' : 'Ядро не установлено')
+        const summary = E('div', {class:'cc-head'});
+        const languagePicker=E('select',{class:'cc-language','aria-label':'Language / Язык'},[
+            E('option',{value:'en'},'English'),E('option',{value:'ru'},'Русский')
         ]);
+        languagePicker.value=locale;
+        const setupTools=E('div',{class:'cc-row cc-tools'});
+        function header() {
+            root.lang=locale;
+            summary.replaceChildren(
+                E('div',{},[E('h2',{},'Concord Clash'),para(info.firmware+tr(' · Free space ',' · Свободно ')+mib(info.free*1024))]),
+                E('span',{class:info.running?'cc-on':'cc-off'}, info.running ? tr('● Running','● Работает') :
+                    info.installed ? (profile?tr('Stopped','Остановлен'):tr('Core ready','Ядро установлено')) : tr('No core installed','Ядро не установлено')),
+                languagePicker);
+            nav.replaceChildren();
+            nav.setAttribute('aria-label',tr('Concord Clash sections','Разделы Concord Clash'));
+            if (profile && info.installed) {
+                const labels={home:tr('Overview','Обзор'),lists:tr('Lists','Списки'),settings:tr('Settings','Настройки'),
+                    subscription:tr('Subscription','Подписка'),yaml:'YAML',kernel:tr('Core','Ядро'),logs:tr('Log','Журнал')};
+                for (const [id,label] of Object.entries(labels)) {
+                    const b=button(label,()=>navigate(id));
+                    b.dataset.page=id;
+                    b.className='cc-tab'+(id===tab?' cc-current':'');
+                    b.setAttribute('aria-current',id===tab?'page':'false');
+                    nav.append(b);
+                }
+            } else if (!profile) {
+                setupTools.replaceChildren(button(tr('Log','Журнал'),()=>navigate('logs')),
+                    button(tr('Refresh status','Обновить статус'),()=>{
+                        if (!dirty || window.confirm(tr('Discard the setup draft?','Отменить изменения в мастере?'))) location.reload();
+                    }));
+            }
+            if (dirty) pending.textContent=tr('Unsaved changes','Есть несохранённые изменения');
+        }
+        languagePicker.onchange=async()=>{
+            const previous=locale;
+            locale=languagePicker.value;
+            languagePicker.disabled=true;
+            try {
+                await navigate(tab);
+                header();
+                try { localStorage.setItem(languageKey,locale); } catch (_) {}
+            } catch (e) {
+                locale=languagePicker.value=previous;
+                notify(e.message,true);
+            } finally { languagePicker.disabled=false; }
+        };
         const [active, installedFormat] = info.installed ? build.trim().split(' ') : [];
-        const formatName = packing => packing === 'raw' ? 'Без UPX' : 'UPX';
-        const installedLabel = ['raw','upx'].includes(installedFormat) ? ' · ' + formatName(installedFormat) : '';
-        const kernel = info.installed ? [para('Concord · ' + (categories[active]?.[0] || 'Установлено') + installedLabel + ' · ' + mib(info.size)),
-            ...(categories[active] ? [para(categories[active][1])] : [])] : [];
-
+        const formatName = packing => packing === 'raw' ? tr('Uncompressed','Без UPX') : 'UPX';
+        let choice=Object.hasOwn(bundles(),active)?active:'popular', override=null;
         function chooseCore() {
-            let choice = categories[active] ? active : 'popular';
-            let override = null;
+            const categories=bundles();
             const cards = [];
             const detail = E('p', {role:'status', style:'white-space:pre-line'});
             const upx = E('input', {type:'checkbox', name:'cc-upx'});
-            const automatic = button('Автовыбор', () => { override = null; select(choice); });
-            const install = button('Установить ядро', () => { if (!dirty || window.confirm('Установка сбросит несохранённые изменения. Продолжить?')) return action('install', choice, override || 'auto'); }, true);
+            const automatic = button(tr('Use automatic selection','Автовыбор'), () => { override = null; select(choice); });
+            const install = button(tr('Install core','Установить ядро'), () => { if (!dirty || window.confirm(tr('Installation will discard unsaved changes. Continue?','Установка сбросит несохранённые изменения. Продолжить?'))) return action('install', choice, override || 'auto'); }, true);
             upx.onchange = () => { override = upx.checked ? 'upx' : 'raw'; select(choice); };
             function select(id) {
                 choice = id;
@@ -456,25 +565,25 @@ return view.extend({
                     radio.checked = key === id;
                     label.classList.toggle('cc-selected', radio.checked);
                     const candidate = coreChoice(catalog, info.arch, key, info.free, override);
-                    size.textContent = candidate ? mib(candidate.bytes) : 'Недоступно';
+                    size.textContent = candidate ? mib(candidate.bytes) : tr('Unavailable','Недоступно');
                     if (radio.checked) file = candidate;
                 }
                 upx.checked = file?.packing === 'upx';
                 upx.disabled = !file?.canSwitch;
                 automatic.style.display = file?.canSwitch && override ? '' : 'none';
                 install.disabled = !file || file.missing > 0;
-                install.textContent = 'Установить ' + categories[id][0];
+                install.textContent = tr('Install ','Установить ') + categories[id][0];
                 if (!file) {
-                    detail.textContent = 'Для этой прошивки нет сборки в каталоге.';
+                    detail.textContent = tr('No build is available for this firmware.','Для этой прошивки нет сборки в каталоге.');
                     return;
                 }
                 const message = [architectures[info.arch] + ' · ' + formatName(file.packing) + ' · ' + mib(file.bytes)];
-                if (!file.canSwitch) message.push('Для этой архитектуры доступен только один формат.');
-                else if (!override && upx.checked) message.push('UPX выбран автоматически. Для несжатого ядра мало места.');
+                if (!file.canSwitch) message.push(tr('This architecture supports only one format.','Для этой архитектуры доступен только один формат.'));
+                else if (!override && upx.checked) message.push(tr('UPX selected automatically because space is limited.','UPX выбран автоматически. Для несжатого ядра мало места.'));
                 if (file.missing) {
-                    const shortfall = file.missing < 1024 ? file.missing + ' КиБ' : (Math.ceil(file.missing * 10 / 1024) / 10) + ' МиБ';
-                    message.push('Не хватает ' + shortfall + ' с учётом запаса 1 МиБ.');
-                } else message.push('При проверке места учитывается запас 1 МиБ.');
+                    const shortfall = file.missing < 1024 ? file.missing + tr(' KiB',' КиБ') : (Math.ceil(file.missing * 10 / 1024) / 10) + tr(' MiB',' МиБ');
+                    message.push(tr('You need another ','Не хватает ') + shortfall + tr(' including the 1 MiB reserve.',' с учётом запаса 1 МиБ.'));
+                } else message.push(tr('The size check leaves 1 MiB free.','При проверке места учитывается запас 1 МиБ.'));
                 detail.textContent = message.join('\n');
             }
             const list = E('div', {class:'cc-choices'}, Object.entries(categories).map(([id, [title, description]]) => {
@@ -488,10 +597,15 @@ return view.extend({
                 return card;
             }));
             select(choice);
-            show(info.installed ? 'Сменить ядро' : 'Выберите ядро',
-                para('MetaCubeXD уже установлена. Выберите набор, который поддерживает все узлы вашей подписки.'),
-                list, row(E('label', {class:'cc-upx'}, [upx, ' Использовать сжатое ядро (UPX)']), automatic),
-                detail, row(...(info.installed ? [button('Назад', ()=>navigate('home'))] : []), install));
+            const compression=more(tr('Storage and UPX','Память и сжатие UPX'),
+                para(tr('Automatic selection uses the uncompressed core when it fits. UPX saves flash space. The core is unpacked in memory at startup.',
+                    'Если места хватает, мастер выберет обычное ядро. UPX экономит место на флеш-памяти и распаковывает ядро в память при запуске.')),
+                row(E('label',{class:'cc-upx'},[upx,tr('Use UPX compression','Использовать сжатие UPX')]),automatic));
+            compression.open=!!override;
+            show(info.installed ? tr('Change core','Сменить ядро') : tr('1 of 2 · Choose a core','1 из 2 · Выберите ядро'),
+                para(tr('Choose a bundle that covers your subscription. The wizard has already detected your processor.',
+                    'Выберите набор с протоколами вашей подписки. Мастер уже определил процессор роутера.')),
+                list,compression,detail,row(install,...(info.installed?[button(tr('Back','Назад'),()=>navigate('home'))]:[])));
         }
         let listsOnly=true, files=null, originalFiles='';
         async function ensureFiles() {
@@ -524,14 +638,14 @@ return view.extend({
             el.onchange=()=>change(el.checked);
             return E('label',{class:'cc-upx'},[el,textNode(name)]);
         };
-        const destination=t=>t==='DIRECT'?'Напрямую · DIRECT':t==='REJECT'?'Заблокировать · REJECT':t;
+        const destination=t=>t==='DIRECT'?tr('Bypass · DIRECT','Напрямую · DIRECT'):t==='REJECT'?tr('Block · REJECT','Заблокировать · REJECT'):t;
         let flush=()=>{};
-        const nav=E('nav',{class:'cc-nav','aria-label':'Разделы Concord Clash'});
+        const nav=E('nav',{class:'cc-nav','aria-label':tr('Concord Clash sections','Разделы Concord Clash')});
         const pending=E('span',{class:'cc-pending'});
         function changed() {
             if (tab!=='lists') listsOnly=false;
             dirty=true;
-            pending.textContent='Есть несохранённые изменения';
+            pending.textContent=tr('Unsaved changes','Есть несохранённые изменения');
         }
         function routeSelect(model,value,fn) {
             return select([...new Set([...model.targets,value])].filter(Boolean).map(t=>[t,destination(t)]),value,fn);
@@ -544,35 +658,36 @@ return view.extend({
         }
         async function applyDraft(forceReload=false) {
             flush();
-            if (!draft.trim()) throw new Error('Профиль пуст.');
+            if (tab==='subscription' && !main.querySelector('input[type=password]').value.trim()) throw new Error(tr('Paste an HTTPS subscription URL.','Вставьте HTTPS-ссылку на подписку.'));
+            if (!draft.trim()) throw new Error(tr('The profile is empty.','Профиль пуст.'));
             if (!window.CCYaml) await loadScript('/luci-static/resources/view/concord-clash/yaml.js');
             if (tab==='yaml') {
                 const config=parseProfile(draft).toJS({maxAliasCount:100});
-                if (config.tun?.enable && coverage==='local') throw new Error('Включите LAN перед импортом профиля с TUN.');
+                if (config.tun?.enable && coverage==='local') throw new Error(tr('Enable LAN capture before importing a TUN profile.','Включите LAN перед импортом профиля с TUN.'));
                 if (config.tun?.enable && coverage==='lan') coverage='tun';
                 if (config.tun?.enable && (config.tun.device!=='cc-tun' || config.tun['auto-route']!==false || config.tun['auto-redirect']))
-                    throw new Error('Для TUN укажите device: cc-tun, auto-route: false и auto-redirect: false.');
+                    throw new Error(tr('For TUN, set device: cc-tun, auto-route: false and auto-redirect: false.','Для TUN укажите device: cc-tun, auto-route: false и auto-redirect: false.'));
                 if (!config.tun?.enable && ['mixed','tun'].includes(coverage)) coverage='lan';
             }
             const oldNetwork=networkSignature(profile);
             const sameNetwork=oldNetwork===networkSignature(draft) && coverage===mode.trim();
             const hot=info.running && sameNetwork && (forceReload || (dirty && listsOnly));
-            if (forceReload && !hot) throw new Error('Для смены сети, журналирования или подписки нажмите «Сохранить и применить».');
-            if (['mixed','tun'].includes(coverage) && !info.tun) throw new Error('Установите kmod-tun в настройках.');
+            if (forceReload && !hot) throw new Error(tr('Use “Save and apply” to change network settings, logging or your subscription.','Для смены сети, журналирования или подписки нажмите «Сохранить и применить».'));
+            if (['mixed','tun'].includes(coverage) && !info.tun) throw new Error(tr('Install kmod-tun in Settings.','Установите kmod-tun в настройках.'));
 
-            if (!hot && coverage!=='local' && !window.confirm('Применить изменения к устройствам LAN? При перезапуске возможен краткий перерыв.')) return;
+            if (!hot && coverage!=='local' && !window.confirm(tr('Apply to LAN devices? Restarting may briefly interrupt their connections.','Применить изменения к устройствам LAN? При перезапуске возможен краткий перерыв.'))) return;
             const current=await readProfile();
-            if (current!==profile) throw new Error('Профиль был изменён в другой вкладке. Скопируйте свои изменения перед обновлением страницы.');
+            if (current!==profile) throw new Error(tr('The profile changed in another tab. Copy your edits before reloading.','Профиль был изменён в другой вкладке. Скопируйте свои изменения перед обновлением страницы.'));
             await ensureFiles();
-            if (originalFiles!==await readPages('lists-page')) throw new Error('Файлы списков изменились. Обновите страницу.');
+            if (originalFiles!==await readPages('lists-page')) throw new Error(tr('List files changed. Reload the page.','Файлы списков изменились. Обновите страницу.'));
             await writeProfile(packLists(draft,files));
             await action(hot?'reload':'apply',coverage);
         }
         function footer() {
-            return row(button('Сохранить и применить',applyDraft,true),
-                ...(tab==='yaml' && info.running?[button('Применить без перезапуска',()=>applyDraft(true))]:[]),
-                button('Отменить изменения',()=>{
-                    if (!dirty || window.confirm('Отменить все изменения в профиле?')) location.reload();
+            return row(button(tr('Save and apply','Сохранить и применить'),applyDraft,true),
+                ...(tab==='yaml' && info.running?[button(tr('Apply without restart','Применить без перезапуска'),()=>applyDraft(true))]:[]),
+                button(tr('Discard changes','Отменить изменения'),()=>{
+                    if (!dirty || window.confirm(tr('Discard all profile changes?','Отменить все изменения в профиле?'))) location.reload();
                 }),pending);
         }
         function coverageFields() {
@@ -580,10 +695,18 @@ return view.extend({
             local.checked=coverage!=='lan'; lan.checked=!local.checked;
             local.onchange=()=>{coverage='local';changed();};
             lan.onchange=()=>{coverage='lan';changed();};
-            return [E('strong',{},'Как направлять трафик'),
-                E('label',{},[local,' Только на роутере · HTTP/SOCKS5 на 127.0.0.1:7890']),
-                E('label',{},[lan,' Устройства LAN · прозрачный прокси IPv4']),
-                para('Локальные адреса, DNS и IPv6 остаются вне перехвата LAN.')];
+            const option=(input,title,description)=>E('label',{class:'cc-coverage'},[
+                input,E('strong',{},title),E('span',{},description)
+            ]);
+            return [E('strong',{},tr('Which devices should use Concord?','Какие устройства подключить?')),
+                E('div',{class:'cc-choices'},[
+                    option(local,tr('Router only','Только роутер'),
+                        tr('Local apps can use HTTP/SOCKS5 at 127.0.0.1:7890. Phones and computers keep their current connection.',
+                            'Для программ на роутере доступен HTTP/SOCKS5 на 127.0.0.1:7890. Телефоны и компьютеры продолжат работать как раньше.')),
+                    option(lan,tr('Wi-Fi and wired devices','Устройства Wi-Fi и LAN'),
+                        tr('Route IPv4 traffic from connected devices automatically. Local addresses, DNS and IPv6 bypass Concord by default.',
+                            'Роутер автоматически направит IPv4-трафик подключённых устройств через Concord. Локальные адреса, DNS и IPv6 по умолчанию идут напрямую.'))
+                ])];
         }
         async function modelForDraft() {
             if (!window.CCYaml) await loadScript('/luci-static/resources/view/concord-clash/yaml.js');
@@ -592,7 +715,7 @@ return view.extend({
         }
         function drawLists(m) {
             const box=E('div',{class:'cc-lists'});
-            const filters=E('input',{type:'search',placeholder:'Поиск по названию или домену','aria-label':'Найти список'});
+            const filters=E('input',{type:'search',placeholder:tr('Find a list or domain','Поиск по названию или домену'),'aria-label':tr('Find a list','Найти список')});
             let opened=null;
             const refresh=()=>{
                 box.replaceChildren();
@@ -600,32 +723,39 @@ return view.extend({
                 const movable=m.lists.filter(l=>l.managed);
                 for (const l of m.lists) {
                     if (query && opened!==l && !(l.name+' '+l.text).toLowerCase().includes(query)) continue;
-                    const count=l.text.split('\n').filter(s=>s.trim()).length;
+
                     const item=E('div',{class:'cc-list'});
                     const head=E('div',{class:'cc-list-head'});
-                    head.append(E('div',{},[E('strong',{},textNode(l.name||'Новый список')),
-                        para((l.kind==='domain'?'Домены':l.kind==='ipcidr'?'IP-сети':l.kind)+' · '+(l.editable?count+' записей':l.source))]));
-                    if (l.locked) head.append(para('Несколько правил · измените в YAML'));
+                    const title=E('strong'),meta=para(''),path=E('span',{class:'cc-path'});
+                    const summary=()=>{
+                        title.textContent=l.name||tr('New list','Новый список');
+                        path.textContent='./lst/'+(l.name||tr('name','имя'))+'.txt';
+                        const kind=l.kind==='domain'?tr('Domains','Домены'):l.kind==='ipcidr'?tr('IP networks','IP-сети'):l.kind;
+                        meta.textContent=kind+' · '+(l.editable?tr('Entries: ','Записей: ')+l.text.split('\n').filter(v=>v.trim()&&!v.trim().startsWith('#')).length:l.source);
+                    };
+                    summary();
+                    head.append(E('div',{},[title,meta]));
+                    if (l.locked) head.append(E('p',{class:'cc-locked'},tr('Multiple rules · edit in YAML','Несколько правил · измените в YAML')));
                     else {
                         head.append(routeSelect(m,l.target,v=>{l.target=v;changed();}),
-                            toggle('Активен',l.enabled,v=>{l.enabled=v;changed();}));
-                        if (l.editable) head.append(button(opened===l?'Свернуть':'Изменить',()=>{
+                            toggle(tr('Enabled','Активен'),l.enabled,v=>{l.enabled=v;changed();}));
+                        if (l.editable) head.append(button(opened===l?tr('Collapse','Свернуть'):tr('Edit','Изменить'),()=>{
                             opened=opened===l?null:l;refresh();
                         }));
                     }
                     item.append(head);
                     if (opened===l) {
                         if (l.managed) {
-                            const name=E('input',{type:'text',placeholder:'Например, work',maxlength:'60'});
+                            const name=E('input',{type:'text',placeholder:tr('For example, work','Например, work'),maxlength:'60'});
                             name.value=l.name;
-                            name.oninput=()=>{l.name=name.value;changed();};
-                            item.append(field('Название списка',name),para('./lst/'+(l.name||'имя')+'.txt'));
+                            name.oninput=()=>{l.name=name.value;summary();changed();};
+                            item.append(field(tr('List name','Название списка'),name),path);
                         }
                         const area=E('textarea',{rows:'8',spellcheck:'false',placeholder:l.kind==='domain'?'example.org\n=one.example.org':'192.0.2.0/24\n203.0.113.8'});
                         area.value=l.text;
-                        area.oninput=()=>{l.text=area.value;changed();};
-                        item.append(field(l.kind==='domain'?'Домены · по одному в строке':'IPv4 или подсеть CIDR · по одному в строке',area),
-                            para(l.kind==='domain'?'example.org и +.example.org включают поддомены. =example.org совпадает только с этим именем.':'Одиночные адреса сохраняются как /32.'));
+                        area.oninput=()=>{l.text=area.value;summary();changed();};
+                        item.append(field(l.kind==='domain'?tr('Domains · one per line','Домены · по одному в строке'):tr('IPv4 addresses or CIDR networks · one per line','IPv4 или подсеть CIDR · по одному в строке'),area),
+                            para(l.kind==='domain'?tr('example.org and +.example.org include subdomains. Use =example.org for an exact match.','example.org и +.example.org включают поддомены. =example.org совпадает только с этим именем.'):tr('Individual addresses are saved as /32.','Одиночные адреса сохраняются как /32.')));
                         const file=E('input',{type:'file',accept:'.txt,text/plain'});
                         file.onchange=async()=>{
                             const f=file.files[0]; if (!f) return;
@@ -633,11 +763,11 @@ return view.extend({
                                 const extra=await f.text();
                                 listLines(l.kind,extra);
                                 area.value=[area.value.trim(),extra.trim()].filter(Boolean).join('\n');
-                                area.oninput(); notify('Записи добавлены в черновик.');
+                                area.oninput(); notify(tr('Entries added to the draft.','Записи добавлены в черновик.'));
                             } catch(e) {notify(e.message,true);}
                         };
-                        item.append(field('Добавить записи из TXT',file));
-                        const controls=row(button('Готово',()=>{m.serialize();opened=null;refresh();notify('Список в черновике. Нажмите «Сохранить и применить».');},true));
+                        item.append(field(tr('Import entries from TXT','Добавить записи из TXT'),file));
+                        const controls=row(button(tr('Done','Готово'),()=>{m.serialize();opened=null;refresh();notify(tr('List added to the draft. Click “Save and apply”.','Список в черновике. Нажмите «Сохранить и применить».'));},true));
                         if (l.managed) {
                             const index=movable.indexOf(l);
                             const move=delta=>{
@@ -645,10 +775,10 @@ return view.extend({
                                 [m.lists[i],m.lists[j]]=[m.lists[j],m.lists[i]];
                                 changed();refresh();
                             };
-                            if (index>0) controls.append(button('Выше',()=>move(-1)));
-                            if (index<movable.length-1) controls.append(button('Ниже',()=>move(1)));
-                            controls.append(button('Удалить',()=>{
-                                if (l.text && !window.confirm('Удалить список и его правило?')) return;
+                            if (index>0) controls.append(button(tr('Move up','Выше'),()=>move(-1)));
+                            if (index<movable.length-1) controls.append(button(tr('Move down','Ниже'),()=>move(1)));
+                            controls.append(button(tr('Delete','Удалить'),()=>{
+                                if (l.text && !window.confirm(tr('Delete this list and its rule?','Удалить список и его правило?'))) return;
                                 m.lists.splice(m.lists.indexOf(l),1);opened=null;changed();refresh();
                             }));
                         }
@@ -656,7 +786,7 @@ return view.extend({
                     }
                     box.append(item);
                 }
-                if (!box.childNodes.length) box.append(para(query?'Списки не найдены.':'Пока нет списков. Добавьте домены или IP-сети и выберите маршрут.'));
+                if (!box.childNodes.length) box.append(para(query?tr('No matching lists.','Списки не найдены.'):tr('No lists yet. Add domains or IP networks and choose where their traffic goes.','Пока нет списков. Добавьте домены или IP-сети и выберите маршрут.')));
             };
             const add=kind=>{
                 if (opened) m.serialize();
@@ -666,10 +796,15 @@ return view.extend({
                 box.querySelector('input[type=text]').focus();
             };
             filters.oninput=refresh;
-            show('Списки и маршруты',para('Списки хранятся в ./lst/*.txt. Срабатывает первое совпадение. Новые списки стоят перед правилами профиля. Отключённые списки остаются в YAML.'),
-                ...(m.mode==='rule'?[]:[para('Переключите режим на «По правилам» в настройках, чтобы списки работали.')]),
-                row(button('+ Домены',()=>add('domain'),true),button('+ IP-сети',()=>add('ipcidr')),filters),
-                box,field('Остальной трафик · MATCH',select([['','Без завершающего правила'],...[...new Set([...m.targets,m.fallback])].filter(Boolean).map(t=>[t,destination(t)])],m.fallback,v=>{m.fallback=v;changed();})),
+            show(tr('Lists and routes','Списки и маршруты'),para(tr('Concord checks lists from top to bottom. The first match wins. New lists come before profile rules. Disabled lists stay in YAML.','Списки хранятся в ./lst/*.txt. Срабатывает первое совпадение. Новые списки стоят перед правилами профиля. Отключённые списки остаются в YAML.')),
+                more(tr('How to choose a route','Как выбрать маршрут'),
+                    para(tr('Select a group to use its active server, DIRECT to bypass the proxy or REJECT to block the matching sites. MATCH applies to traffic left over after all rules.',
+                        'Выберите группу для выхода через её активный сервер, DIRECT для прямого подключения или REJECT для блокировки. MATCH задаёт маршрут, когда ни одно правило не подошло.')),
+                    para(tr('Example: add example.org to a domain list and select DIRECT to open it and its subdomains without a proxy. Save and apply when done.',
+                        'Например, добавьте example.org в список доменов и выберите DIRECT. Сайт и его поддомены откроются напрямую после сохранения и применения.'))),
+                ...(m.mode==='rule'?[]:[para(tr('Choose Rules in Settings to use lists.','Переключите режим на «По правилам» в настройках, чтобы списки работали.'))]),
+                row(button(tr('+ Domains','+ Домены'),()=>add('domain'),true),button(tr('+ IP networks','+ IP-сети'),()=>add('ipcidr')),filters),
+                box,field(tr('Other traffic · MATCH','Остальной трафик · MATCH'),select([['',tr('No final rule','Без завершающего правила')],...[...new Set([...m.targets,m.fallback])].filter(Boolean).map(t=>[t,destination(t)])],m.fallback,v=>{m.fallback=v;changed();})),
                 footer());
             refresh();
         }
@@ -700,8 +835,8 @@ return view.extend({
             const deviceHint=para('');
             const net=E('div',{class:'cc-stack'});
             const dns=E('div',{class:'cc-stack'});
-            const transport=select([['local','Только на роутере'],['lan','LAN · TPROXY'],['tun','LAN · TUN'],
-                ['mixed','LAN · TCP через TPROXY, UDP через TUN']],s.transport,v=>{
+            const transport=select([['local',tr('Router only','Только на роутере')],['lan','LAN · TPROXY'],['tun','LAN · TUN'],
+                ['mixed',tr('LAN · TCP via TPROXY, UDP via TUN','LAN · TCP через TPROXY, UDP через TUN')]],s.transport,v=>{
                 s.transport=v;
                 if (v==='local') s.fake=false;
                 changed();drawNet();drawDns();
@@ -716,41 +851,50 @@ return view.extend({
                     drawDevices();
                 };
                 deviceBox.replaceChildren(
-                    E('strong',{},exclude?'Исключённые интерфейсы':'Интерфейсы LAN'),
-                    row(...(exclude?[toggle('Авто WAN',current.has('@wan'),v=>change('@wan',v))]:[]),
+                    E('strong',{},exclude?tr('Excluded interfaces','Исключённые интерфейсы'):tr('LAN interfaces','Интерфейсы LAN')),
+                    row(...(exclude?[toggle(tr('Detect WAN','Авто WAN'),current.has('@wan'),v=>change('@wan',v))]:[]),
                         ...devices.map(d=>toggle(d,current.has(d),v=>change(d,v)))));
-                deviceHint.textContent=exclude?'Исключите все внешние интерфейсы. Автоматический режим требует WAN.':
-                    (s.iface?'Трафик перехватывается только на отмеченных интерфейсах.':'Если ничего не выбрано, Concord определит интерфейс LAN автоматически.');
+                deviceHint.textContent=exclude?tr('Exclude all external interfaces. Automatic selection requires a WAN interface.','Исключите все внешние интерфейсы. Автоматический режим требует WAN.'):
+                    (s.iface?tr('Only selected interfaces are captured.','Трафик перехватывается только на отмеченных интерфейсах.'):tr('Leave all unchecked to detect the LAN interface automatically.','Если ничего не выбрано, Concord определит интерфейс LAN автоматически.'));
             }
             function drawNet() {
                 net.replaceChildren();
-                if (s.transport==='local') {net.append(para('HTTP/SOCKS5 · 127.0.0.1:7890. Перехват LAN отключён.'));return;}
+                if (s.transport==='local') {net.append(para(tr('HTTP/SOCKS5 · 127.0.0.1:7890. LAN devices are unaffected.','HTTP/SOCKS5 · 127.0.0.1:7890. Перехват LAN отключён.')));return;}
                 if (s.transport!=='lan') {
-                    net.append(field('MTU · стек Concord',input('mtu','number')));
-                    if (!info.tun) net.append(para('Нужен модуль kmod-tun из репозитория прошивки. После установки откройте настройки снова.'),
-                        button('Установить kmod-tun',()=>{if (window.confirm('Установить модуль OpenWrt? Черновик настроек будет сброшен.')) return action('install-tun');}));
+                    net.append(field(tr('MTU · Concord network stack','MTU · стек Concord'),input('mtu','number')));
+                    if (!info.tun) net.append(para(tr('Install kmod-tun from your firmware feed. Reopen Settings after installation.','Нужен модуль kmod-tun из репозитория прошивки. После установки откройте настройки снова.')),
+                        button(tr('Install kmod-tun','Установить kmod-tun'),()=>{if (window.confirm(tr('Install the OpenWrt module? Unsaved edits will be lost.','Установить модуль OpenWrt? Черновик настроек будет сброшен.'))) return action('install-tun');}));
                 }
-                net.append(E('div',{class:'cc-interfaces'},[grid(field('Входные интерфейсы',select([['include','Только выбранные'],['exclude','Все, кроме выбранных']],
+                net.append(E('div',{class:'cc-interfaces'},[grid(field(tr('Incoming interfaces','Входные интерфейсы'),select([['include',tr('Only selected','Только выбранные')],['exclude',tr('All except selected','Все, кроме выбранных')]],
                     s.exclude?'exclude':'include',v=>{s.iface='';s.exclude=v==='exclude'?'@wan':'';changed();drawDevices();})),deviceBox),deviceHint]));
                 drawDevices();
             }
             function drawDns() {
                 dns.replaceChildren();
                 if (s.transport==='local') return;
-                dns.append(switchField('Включить Fake-IP для LAN',s.fake,v=>{update('fake')(v);drawDns();}));
+                dns.append(switchField(tr('Enable Fake-IP for LAN','Включить Fake-IP для LAN'),s.fake,v=>{update('fake')(v);drawDns();}));
                 if (!s.fake) return;
-                dns.append(para('Перехват DNS по TCP/UDP 53 для выбранных интерфейсов. Настройки dnsmasq сохраняются. Частный DNS браузера может обходить перехват.'),
-                    grid(field('Диапазон Fake-IP',input('range')),field('Фильтр Fake-IP',select([['blacklist','Реальные IP для списка'],['whitelist','Fake-IP только для списка'],['rule','По правилам']],s.dnsMode,v=>{
+                dns.append(para(tr('Captures DNS over TCP/UDP port 53 on the selected interfaces. Keeps dnsmasq settings. Private DNS can bypass capture.','Перехват DNS по TCP/UDP 53 для выбранных интерфейсов. Настройки dnsmasq сохраняются. Частный DNS браузера может обходить перехват.')),
+                    grid(field(tr('Fake-IP range','Диапазон Fake-IP'),input('range')),field(tr('Fake-IP filter','Фильтр Fake-IP'),select([['blacklist',tr('Real addresses for listed domains','Реальные IP для списка')],['whitelist',tr('Fake-IP only for listed domains','Fake-IP только для списка')],['rule',tr('Rules','По правилам')]],s.dnsMode,v=>{
                         if (v==='rule' && s.dnsMode!=='rule') s.dnsFilter=linesForRules(s.dnsFilter);
                         else if (s.dnsMode==='rule' && v!=='rule') s.dnsFilter=s.dnsFilter.split('\n').filter(r=>r.startsWith('DOMAIN-SUFFIX,')).map(r=>'+.'+r.split(',')[1]).join('\n');
                         update('dnsMode')(v);drawDns();
                     }))),
-                    field(s.dnsMode==='rule'?'Правила DNS · например MATCH,fake-ip':'Домены фильтра · по одному в строке',multi('dnsFilter')),
-                    field('DNS-серверы · по одному в строке',multi('resolvers',2)),
-                    switchField('Перехватывать только диапазон Fake-IP и указанные IP-сети',s.only,v=>{update('only')(v);drawDns();}));
-                if (s.only) dns.append(para('Остальные реальные IP обходят Concord. Удалённые MRS не входят в автосбор.'),
-                    switchField('Добавлять активные локальные IP-списки с маршрутом кроме DIRECT',s.auto,update('auto')),
-                    field('Дополнительные сети · fakeip-whitelist-ipcidr.txt',multi('extra')));
+                    field(s.dnsMode==='rule'?tr('DNS rules · e.g. MATCH,fake-ip','Правила DNS · например MATCH,fake-ip'):tr('Filter domains · one per line','Домены фильтра · по одному в строке'),multi('dnsFilter')),
+                    field(tr('DNS servers · one per line','DNS-серверы · по одному в строке'),multi('resolvers',2)),
+                    switchField(tr('Capture only the Fake-IP range and specified IP networks','Перехватывать только диапазон Fake-IP и указанные IP-сети'),s.only,v=>{update('only')(v);drawDns();}));
+                if (s.only) dns.append(para(tr('Other real addresses bypass Concord. Remote MRS files are excluded from automatic collection.','Остальные реальные IP обходят Concord. Удалённые MRS не входят в автосбор.')),
+                    switchField(tr('Include active local IP lists routed anywhere except DIRECT','Добавлять активные локальные IP-списки с маршрутом кроме DIRECT'),s.auto,update('auto')),
+                    field(tr('Extra networks · fakeip-whitelist-ipcidr.txt','Дополнительные сети · fakeip-whitelist-ipcidr.txt'),multi('extra')));
+                dns.append(help(
+                    [tr('Range.','Диапазон.'),tr('Keep the default pool of temporary IPs unless it overlaps with a local network.',
+                        'Оставьте исходный диапазон временных адресов, если он не пересекается с локальными сетями.')],
+                    [tr('Filter.','Фильтр.'),tr('Use real addresses for local names or select only the domains that need Fake-IP. Rules mode checks DNS rules in order.',
+                        'Для локальных имён оставьте реальные адреса или перечислите только домены, которым нужен Fake-IP. В режиме «По правилам» важен порядок правил DNS.')],
+                    ['DNS.',tr('The default resolver is your router. Enter one upstream resolver per line to replace it.',
+                        'По умолчанию запросы обрабатывает DNS роутера. Для замены укажите по одному серверу в строке.')],
+                    [tr('Restricted capture.','Ограниченный перехват.'),tr('This bypasses all other IPs. Add individual addresses or networks such as 192.0.2.0/24 for services without a domain.',
+                        'Остальные IP пойдут напрямую. Для сервисов без домена добавьте адреса или подсети, например 192.0.2.0/24.')]));
             }
             function linesForRules(text) {
                 const action=s.dnsMode==='whitelist'?'fake-ip':'real-ip';
@@ -760,52 +904,90 @@ return view.extend({
             drawNet();drawDns();
             const logLevel=select(['error','warning','info','debug'],s.level==='silent'?'info':s.level,update('level'));
             logLevel.disabled=s.level==='silent';
-            const logging=group('Журнал',
+            const logging=group(tr('Log','Журнал'),
                 E('div',{class:'cc-log-options'},[
-                    switchField('Записывать трафик',s.level!=='silent',v=>{logLevel.disabled=!v;update('level')(v?logLevel.value:'silent');}),
-                    field('Уровень журнала',logLevel)]),
-                para('Ошибки службы доступны в logread даже при выключенной записи трафика.'));
-            const service=group('Служба и соединения',
-                switchField('Запускать при загрузке роутера',s.boot,update('boot')),
-                switchField('Определять домены по TLS и HTTP',s.sniff,update('sniff')),
-                switchField('Блокировать QUIC (UDP/443) в режиме «По правилам»',s.quic,update('quic')),
-                switchField('Параллельное подключение TCP',s.concurrent,update('concurrent')),
-                switchField('Единый замер задержки',s.delay,update('delay')));
-            const providers=group('Подписки и правила',
-                switchField('Хранить кэш подписок и правил на флеш-памяти',s.persist,update('persist')));
-            if (m.url) providers.append(field('Обновление подписки · секунды',input('interval','number')));
+                    switchField(tr('Record traffic','Записывать трафик'),s.level!=='silent',v=>{logLevel.disabled=!v;update('level')(v?logLevel.value:'silent');}),
+                    field(tr('Log level','Уровень журнала'),logLevel)]),
+                para(tr('Service errors remain available in logread when recording is off.','Ошибки службы доступны в logread даже при выключенной записи трафика.')));
+            logging.append(help(
+                [tr('Recording.','Запись.'),tr('Turn this off to stop collecting new connections. The Log tab can also clear older traffic entries.',
+                    'Выключите запись, чтобы прекратить сбор новых соединений. Старые записи можно очистить во вкладке «Журнал».')],
+                [tr('Level.','Уровень.'),tr('error shows failures. warning adds warnings. info also shows connections and routes. Use debug briefly for detailed diagnostics.',
+                    'error показывает ошибки, warning добавляет предупреждения, info — соединения и маршруты. Включайте debug ненадолго для подробной диагностики.')]));
+            const service=group(tr('Service and connections','Служба и соединения'),
+                switchField(tr('Start when the router boots','Запускать при загрузке роутера'),s.boot,update('boot')),
+                switchField(tr('Detect domains from TLS and HTTP','Определять домены по TLS и HTTP'),s.sniff,update('sniff')),
+                switchField(tr('Block QUIC (UDP/443) in Rules mode','Блокировать QUIC (UDP/443) в режиме «По правилам»'),s.quic,update('quic')),
+                switchField(tr('Connect to TCP addresses in parallel','Параллельное подключение TCP'),s.concurrent,update('concurrent')),
+                switchField(tr('Unified latency measurement','Единый замер задержки'),s.delay,update('delay')));
+            service.append(help(
+                [tr('Start on boot.','Автозапуск.'),tr('Start Concord with the saved profile after a reboot.',
+                    'После перезагрузки роутер запустит Concord с сохранённым профилем.')],
+                ['TLS / HTTP.',tr('Read host names from the connection to match domain rules when only an IP is available.',
+                    'Если известен только IP, Concord попробует получить имя сайта из соединения для проверки доменных правил.')],
+                ['QUIC.',tr('Block UDP port 443 so compatible browsers retry over TCP. Some apps may stop working.',
+                    'Блокирует UDP на порту 443, чтобы браузер повторил запрос по TCP. Некоторые приложения могут перестать работать.')],
+                ['TCP.',tr('Try several resolved addresses in parallel and use the first successful connection.',
+                    'Concord проверит несколько адресов одновременно и выберет первое успешное соединение.')],
+                [tr('Unified latency.','Единый замер.'),tr('Use a consistent delay measurement to compare servers using different protocols.',
+                    'Помогает сравнить задержку серверов с разными протоколами по общей методике.')]));
+            const providers=group(tr('Subscriptions and rules','Подписки и правила'),
+                switchField(tr('Store subscription and rule caches on flash','Хранить кэш подписок и правил на флеш-памяти'),s.persist,update('persist')));
+            if (m.url) providers.append(field(tr('Subscription refresh interval in seconds','Обновление подписки · секунды'),input('interval','number')));
             if (m.providers) {
                 const options=E('div',{class:'cc-stack'});
                 function showHeaders() {
                     options.replaceChildren();
-                    if (s.hwid) options.append(grid(field('User-Agent',input('agent')),field('ОС устройства',input('os'))));
+                    if (s.hwid) options.append(grid(field('User-Agent',input('agent')),field(tr('Device OS','ОС устройства'),input('os'))));
                 }
                 m.device=JSON.parse(await call('identity'));
-                providers.append(switchField('Отправлять HWID в HTTP-подписках',s.hwid,v=>{update('hwid')(v);showHeaders();}),
-                    para('При включении каждому HTTP-провайдеру передаются идентификатор устройства, модель и версия ОС.'),options);
+                providers.append(switchField(tr('Send HWID to HTTP subscription providers','Отправлять HWID в HTTP-подписках'),s.hwid,v=>{update('hwid')(v);showHeaders();}),
+                    para(tr('When enabled, each HTTP provider receives the device ID, model and OS version.','При включении каждому HTTP-провайдеру передаются идентификатор устройства, модель и версия ОС.')),options);
                 showHeaders();
             }
-            show('Настройки',E('div',{class:'cc-settings'},[
-                grid(field('Перехват трафика',transport),field('Режим маршрутизации',select([['rule','По правилам'],['global','Глобальный'],['direct','Напрямую']],m.mode,v=>{m.mode=v;changed();}))),
+            providers.append(help(
+                [tr('Cache.','Кэш.'),tr('RAM avoids flash writes. Flash storage keeps cached downloads across reboots.',
+                    'Кэш в оперативной памяти не расходует ресурс флеш-памяти. Кэш на флеш-памяти сохраняется при перезагрузке.')],
+                ...(m.url?[[tr('Refresh.','Обновление.'),tr('3600 seconds is one hour. Follow the interval suggested by your provider.',
+                    '3600 секунд — один час. Используйте интервал, рекомендованный провайдером.')]]:[]),
+                ...(m.providers?[['HWID.',tr('Enable only if a trusted provider requires identification. User-Agent identifies the client and Device OS names its operating system.',
+                    'Включайте только по требованию доверенного провайдера. User-Agent обозначает клиент, а поле ОС — операционную систему устройства.')]]:[])));
+            show(tr('Settings','Настройки'),E('div',{class:'cc-settings'},[
+                grid(field(tr('Traffic capture','Перехват трафика'),transport),field(tr('Routing mode','Режим маршрутизации'),select([['rule',tr('Rules','По правилам')],['global',tr('Global','Глобальный')],['direct',tr('Direct','Напрямую')]],m.mode,v=>{m.mode=v;changed();}))),
+                help(
+                    [tr('Traffic capture.','Перехват трафика.'),tr(
+                        'Router only exposes a local proxy. For phones and computers start with LAN · TPROXY. TUN uses a virtual network device. Mixed mode sends only UDP through TUN.',
+                        'Локальный прокси работает на самом роутере. Для телефонов и компьютеров начните с LAN · TPROXY. TUN создаёт виртуальный интерфейс. В смешанном режиме через TUN идёт только UDP.')],
+                    [tr('Routing.','Маршрутизация.'),tr(
+                        'Rules uses your lists and profile rules. Global sends traffic to the selected global route. Direct bypasses the proxy.',
+                        'В режиме «По правилам» действуют списки и правила профиля. В глобальном режиме для всего трафика используется выбранный маршрут. «Напрямую» отключает проксирование.')],
+                    [tr('Interfaces.','Интерфейсы.'),tr(
+                        'Choose the networks to capture, or exclude specific networks. Leave the default for a single home LAN. Never include your internet-facing WAN.',
+                        'Укажите нужные сети или исключите отдельные интерфейсы. Для одной домашней сети оставьте автовыбор. Не включайте внешний интерфейс WAN.')],
+                    ['MTU.',tr('The largest packet size for TUN. Keep the default unless your network requires a smaller value.',
+                        'Максимальный размер пакета в TUN. Оставьте исходное значение, если сеть не требует меньшего размера.')],
+                    ['Fake-IP.',tr('Returns temporary addresses so Concord can match requests to domains. Turn it on if domain rules miss sites that use a shared IP.',
+                        'Выдаёт временные адреса, чтобы Concord мог определить домен запроса. Полезно, если несколько сайтов используют общий IP и правила по доменам не срабатывают.')]),
                 net,dns,logging,service,providers
             ]),footer());
         }
         async function journal() {
-            const pre=E('pre',{class:'cc-log',role:'log'});
-            const filter=E('input',{type:'search',placeholder:'Домен, узел или адрес','aria-label':'Поиск по журналу'});
+            const pre=E('pre',{class:'cc-log',role:'log'},tr('Loading events…','Загружаю события…'));
+            const filter=E('input',{type:'search',placeholder:tr('Domain, server or address','Домен, узел или адрес'),'aria-label':tr('Search log','Поиск по журналу')});
             const state=E('span');
             let records=[], live=true, level='';
             const draw=()=>{
                 const stick=pre.scrollHeight-pre.scrollTop-pre.clientHeight<45;
                 const visible=records.filter(r=>(!level||level===r.level)&&r.line.toLowerCase().includes(filter.value.toLowerCase()));
-                pre.textContent=visible.map(r=>r.line).join('\n') || (records.length?'Нет совпадений.':
-                    'Нет записей. Для просмотра соединений выберите info в настройках и откройте сайт через Concord.');
+                pre.textContent=visible.map(r=>r.line).join('\n') || (records.length?tr('No matching entries.','Нет совпадений.'):
+                    tr('No entries yet. Select info in Settings and open a site through Concord to see connections.','Нет записей. Для просмотра соединений выберите info в настройках и откройте сайт через Concord.'));
                 if (stick) pre.scrollTop=pre.scrollHeight;
-                state.textContent=visible.length+' из '+records.length;
+                state.textContent=visible.length+tr(' of ',' из ')+records.length;
             };
             const refresh=async()=>{
                 const data=await call('logs');
-                records=data.split('\n').filter(Boolean).map(line=>{
+                // LuCI access logs also contain the app URL. They are unrelated to proxy traffic.
+                records=data.split('\n').filter(line=>line && !line.includes('luci: accepted login on /admin/services/concord-clash ')).map(line=>{
                     const match=line.match(/^(\d\d:\d\d:\d\d) (\{.*\})$/);
                     if (match) {
                         try {
@@ -813,15 +995,15 @@ return view.extend({
                             return {level:r.type,line:match[1]+'  '+r.type.toUpperCase()+'  '+r.payload};
                         } catch (_) {}
                     }
-                    return {level:'service',line};
+                    return {level:'service',line:serviceText(line)};
                 });
                 draw();
             };
             filter.oninput=draw;
-            show('Журнал',row(filter,select([['','Все уровни'],'debug','info','warning','error',['service','Служба']],'',v=>{level=v;draw();})),
-                row(toggle('Обновлять каждые 2 с',true,v=>{live=v;}),state,button('Обновить',refresh),
-                    button('Очистить трафик',async()=>{await call('clearlogs');await refresh();})),pre,
-                para(/^log-level: silent$/m.test(profile)?'Сбор трафика отключён в настройках. Здесь могут оставаться старые записи и сообщения службы.':'Показаны последние события из памяти роутера. Уровень записи задаётся в настройках.'));
+            show(tr('Log','Журнал'),...(!profile?[button(tr('Back to setup','Вернуться к настройке'),()=>navigate('home'))]:[]),E('div',{class:'cc-filters'},[filter,select([['',tr('All levels','Все уровни')],'debug','info','warning','error',['service',tr('Service','Служба')]],'',v=>{level=v;draw();})]),
+                E('div',{class:'cc-row cc-log-actions'},[toggle(tr('Refresh every 2 seconds','Обновлять каждые 2 с'),true,v=>{live=v;}),state,button(tr('Refresh','Обновить'),refresh),
+                    button(tr('Clear traffic log','Очистить журнал трафика'),async()=>{await call('clearlogs');await refresh();})]),pre,
+                para(/^log-level: silent$/m.test(profile)?tr('Traffic recording is off in Settings. Earlier entries and service messages may still appear.','Сбор трафика отключён в настройках. Здесь могут оставаться старые записи и сообщения службы.'):tr('Recent events are kept in router memory. Choose the recording level in Settings.','Показаны последние события из памяти роутера. Уровень записи задаётся в настройках.')));
             const tick=async()=>{
                 if (!pre.isConnected) return;
                 if (live) {
@@ -834,40 +1016,76 @@ return view.extend({
         async function navigate(id) {
             flush();
             const m=['lists','settings','subscription'].includes(id) && draft ? await modelForDraft() : null;
-            if (!m && ['lists','settings'].includes(id)) throw new Error('Вставьте YAML или отмените изменения.');
-            if (id==='subscription' && profile && m && !m.url && !window.confirm('Это собственный YAML. Создание подписки заменит текущий профиль. Продолжить?')) return;
+            if (!m && ['lists','settings'].includes(id)) throw new Error(tr('Paste a YAML profile or discard your changes.','Вставьте YAML или отмените изменения.'));
             if (editor) { editor.destroy(); editor=null; }
             tab=id;
-            for (const el of nav.children) el.classList.toggle('cc-current',el.dataset.page===id);
+            for (const el of nav.children) {
+                el.classList.toggle('cc-current',el.dataset.page===id);
+                el.setAttribute('aria-current',el.dataset.page===id?'page':'false');
+            }
             flush=()=>{};
             const original=draft;
             if (id==='home') return home();
             if (id==='kernel') return chooseCore();
             if (id==='logs') return journal();
             if (id==='yaml') {
-                const yaml=E('div',{id:'editor',style:'height:52vh;min-height:290px;width:100%'});
-                show('Редактор YAML',para('Списки находятся в rule-providers, маршруты — в rules. Порты и контроллер добавляются при запуске.'),yaml,
-                    ...(!profile?coverageFields():[]),profile?footer():row(button('Подписка',()=>navigate('subscription')),button('Проверить и запустить',applyDraft,true)));
+                const yaml=E('div',{id:'editor'});
+                const fromYaml=()=>{
+                    if (dirty && !window.confirm(tr('Leave the editor and return to the subscription link? Changes made here will be discarded.',
+                        'Вернуться к ссылке подписки и отменить правки в редакторе?'))) return;
+                    flush=()=>{};
+                    draft=original;
+                    return navigate('subscription');
+                };
+                show(tr('YAML editor','Редактор YAML'),para(tr('Find lists under rule-providers and routes under rules. Concord adds the ports and controller at startup.','Списки находятся в rule-providers, маршруты — в rules. Порты и контроллер добавляются при запуске.')),
+                    more(tr('Before editing YAML','Перед правкой YAML'),
+                        para(tr('Use the Subscription tab if you only have a link. This editor shows the whole profile, including private URLs. Do not share screenshots of it.',
+                            'Если у вас только ссылка, откройте «Подписку». Здесь виден весь профиль, включая секретные ссылки. Не публикуйте снимки этого экрана.')),
+                        para(tr('Remove external-controller, external-ui, secret, allow-lan, mixed-port and tproxy-port before importing. Save and apply validates the draft and restarts the service. Compatible rule edits can reload without a restart.',
+                            'Перед импортом удалите external-controller, external-ui, secret, allow-lan, mixed-port и tproxy-port. Сохранение проверит черновик и перезапустит службу. Совместимые правки правил можно применить без перезапуска.'))),
+                    yaml,
+                    ...(!profile?coverageFields():[]),profile?footer():row(button(tr('Subscription','Подписка'),fromYaml),button(tr('Check and start','Проверить и запустить'),applyDraft,true)));
                 await initializeAceEditor(draft||'mode: rule\nlog-level: info\nrules:\n  - MATCH,DIRECT\n');
                 editor.session.on('change',changed);
                 flush=()=>{ draft=editor.getValue(); };
             } else if (id==='subscription') {
-                const link=E('input',{type:'password',autocomplete:'off',placeholder:'https://…'});
+                const link=E('input',{type:'password',autocomplete:'off',autocapitalize:'none',spellcheck:'false',inputmode:'url',placeholder:'https://…'});
                 const dataUrl=m?.url||'';
+                const custom=profile && !dataUrl;
+                let replaceApproved=false;
                 link.value=dataUrl;
                 link.oninput=changed;
-                show('Подписка',para(m?.url?'При смене ссылки сохраняются списки и настройки.':'Вставьте HTTPS-ссылку на подписку Clash. Узлы появятся в группе Proxy.'),
-                    field('Адрес подписки',link),...(!profile?coverageFields():[]),
-                    profile?footer():row(button('Редактор YAML',()=>navigate('yaml')),button('Проверить и запустить',applyDraft,true)));
+                show(profile?tr('Subscription','Подписка'):tr('2 of 2 · Connect a subscription','2 из 2 · Подключите подписку'),
+                    ...(!profile?[para('Concord · '+(bundles()[active]?.[0]||tr('Installed','Установлено'))+' · '+mib(info.size))]:[]),
+                    para(m?.url?tr('Changing this link keeps your lists and settings.','При смене ссылки сохраняются списки и настройки.'):tr('Paste an HTTPS link to a Clash subscription. Its servers will appear in the Proxy group.','Вставьте HTTPS-ссылку на подписку Clash. Узлы появятся в группе Proxy.')),
+                    ...(custom?[para(tr('Your current profile uses custom YAML. Pasting a subscription creates a new profile and replaces its settings.',
+                        'Сейчас используется собственный YAML. Подписка заменит профиль вместе с настройками.'))]:[]),
+                    field(tr('Subscription URL','Адрес подписки'),link),
+                    ...(!profile?coverageFields():[
+                        more(tr('Where do I find this link?','Где взять ссылку?'),
+                            para(tr('Copy the Clash subscription URL from your provider. Keep it private. After saving, open MetaCubeXD from Overview to choose a server in the Proxy group.',
+                                'Скопируйте у провайдера ссылку на подписку для Clash. Не передавайте её другим людям. После сохранения откройте MetaCubeXD из обзора и выберите сервер в группе Proxy.')))]),
+                    profile ? footer() : row(button(tr('Check and start','Проверить и запустить'),applyDraft,true),
+                        button(tr('YAML editor','Редактор YAML'),()=>navigate('yaml')),
+                        button(tr('Change core','Сменить ядро'),()=>navigate('kernel'))));
                 flush=()=>{
-                    if (!link.value && !profile) {draft='';return;}
-                    if (m?.url) {m.url=link.value.trim();draft=m.url===dataUrl && !m.migrate ? original : acceptModel(m);}
-                    else if (link.value.trim()) draft=subscription(link.value.trim());
-                    else throw new Error('Вставьте ссылку на подписку.');
+                    if (!link.value.trim() && !dataUrl) {draft=original;return;}
+                    if (dataUrl) {m.url=link.value.trim();draft=m.url===dataUrl && !m.migrate ? original : acceptModel(m);}
+                    else if (link.value.trim()) {
+                        const next=subscription(link.value.trim());
+                        if (custom && !replaceApproved && !window.confirm(tr('Replace this custom YAML profile with the subscription?',
+                            'Заменить собственный YAML профилем подписки?'))) {
+                            link.value='';
+                            throw new Error(tr('Your custom profile was kept.','Исходный профиль сохранён.'));
+                        }
+                        replaceApproved=true;
+                        draft=next;
+                    }
+                    else throw new Error(tr('Enter a subscription URL.','Вставьте ссылку на подписку.'));
                 };
             } else if (m) {
                 if (id==='lists') drawLists(m);
-                if (m.migrate) { changed();notify('При сохранении локальные списки cc-* перейдут в ./lst/*.txt. Маршруты сохранятся.'); }
+                if (m.migrate) { changed();notify(tr('Saving moves local cc-* lists to ./lst/*.txt and preserves their routes.','При сохранении локальные списки cc-* перейдут в ./lst/*.txt. Маршруты сохранятся.')); }
                 if (id==='settings') await settings(m);
                 const snapshot=JSON.stringify(m);
                 flush=()=>{
@@ -876,46 +1094,63 @@ return view.extend({
             }
         }
         async function versions() {
-            notify('Сверяю версии с GitHub…');
+            notify(tr('Checking GitHub for updates…','Сверяю версии с GitHub…'));
             const [installed,latest,pinned]=JSON.parse(await call('versions'));
-            notify('LuCI '+installed+' · GitHub '+latest+' · каталог ядра '+pinned+
-                (installed!==latest?'\nОбновите приложение через подписанный источник в менеджере пакетов.':''));
+            notify('LuCI '+installed+' · GitHub '+latest+tr(' · Core catalog ',' · каталог ядра ')+pinned+
+                (installed!==latest?tr('\nUpdate from the signed feed in the package manager.','\nОбновите приложение через подписанный источник в менеджере пакетов.'):''));
         }
-        const configure=()=>navigate('subscription');
         async function panel() {
             const secret = (await read('secret')).trim();
-            if (!secret) throw new Error('Нет доступа к ключу панели.');
+            if (!secret) throw new Error(tr('Cannot read the dashboard key.','Нет доступа к ключу панели.'));
             window.open(dashboard(info.lan,secret), '_blank','noopener,noreferrer');
         }
         function home() {
             if (editor) { editor.destroy(); editor = null; }
-            if (!supported) return show('Неподдерживаемая архитектура',para('Нет ядра для этой прошивки или процессора. Проверьте архитектуру выше.'));
+            if (!supported) return show(tr('Unsupported architecture','Неподдерживаемая архитектура'),para(tr('No core is available for this firmware or processor. Check the architecture shown above.','Нет ядра для этой прошивки или процессора. Проверьте архитектуру выше.')));
             if (!info.installed) return chooseCore();
-            if (!profile) {
-                show('Первая настройка', ...kernel, para('Ядро и MetaCubeXD установлены. Добавьте подписку или профиль YAML.'),
-                    row(button('Настроить профиль',configure,true), button('Сменить ядро',chooseCore)));
-            } else {
-                show(({lan:'Устройства LAN · TPROXY',tun:'Устройства LAN · TUN',mixed:'Устройства LAN · TCP TPROXY + UDP TUN'})[mode.trim()] || 'Локальный прокси', ...kernel,
-                    para('Автозапуск · '+(info.boot?'включён':'выключен')+(/^# cc-dns: fake$/m.test(profile)?' · Fake-IP':'')),
-                    row(...(info.running ? [button('Открыть MetaCubeXD ↗',panel,true),button('Остановить',()=>action('stop'))] :
-                        [button('Запустить',()=>action('start'),true)]), button('Списки и маршруты',()=>navigate('lists')),button('Проверить обновления',versions)),
-                    para('Панель доступна по HTTP в доверенной LAN на порту 9090.'));
-            }
+            if (!profile) return navigate('subscription');
+            const local=mode.trim()==='local';
+            const current=bundles()[active];
+            const label=({lan:tr('LAN devices · TPROXY','Устройства LAN · TPROXY'),tun:tr('LAN devices · TUN','Устройства LAN · TUN'),
+                mixed:tr('LAN devices · TCP TPROXY + UDP TUN','Устройства LAN · TCP TPROXY + UDP TUN')})[mode.trim()] || tr('Local proxy','Локальный прокси');
+            const actions=info.running ? [button(tr('Open MetaCubeXD ↗','Открыть MetaCubeXD ↗'),panel,true),
+                button(tr('Stop','Остановить'),()=>action('stop'))] : [button(tr('Start','Запустить'),()=>action('start'),true)];
+            const fact=(name,value)=>E('div',{},[E('dt',{},name),E('dd',{},value)]);
+            show(label,
+                para(!info.running?tr('Start Concord to use your saved profile and open the server dashboard.',
+                    'Запустите Concord, чтобы подключить сохранённый профиль и открыть панель выбора сервера.'):local?tr('Only programs on the router can use 127.0.0.1:7890. Select LAN in Settings to connect Wi-Fi devices.',
+                    'Прокси 127.0.0.1:7890 доступен программам на роутере. Чтобы подключить устройства Wi-Fi, выберите LAN в настройках.'):
+                    tr('Choose a server in MetaCubeXD. Use Lists to send selected sites directly, through a proxy or to block them.',
+                        'Выберите сервер в MetaCubeXD. В списках можно направить отдельные сайты через прокси, открыть напрямую или заблокировать.')),
+                row(...actions,button(tr('Lists and routes','Списки и маршруты'),()=>navigate('lists'))),
+                E('dl',{class:'cc-facts'},[
+                    fact(tr('Core','Ядро'),(current?.[0]||'Concord')+' · '+formatName(installedFormat)+' · '+mib(info.size)),
+                    fact(tr('Start on boot','Автозапуск'),info.boot?tr('On','Включён'):tr('Off','Выключен')),
+                    fact('Fake-IP',/^# cc-dns: fake$/m.test(profile)?tr('On','Включён'):tr('Off','Выключен'))
+                ]),
+                row(button(tr('Check for updates','Проверить обновления'),versions)),
+                para(tr('The dashboard uses HTTP port 9090. Only open it on a trusted LAN.','Панель работает по HTTP на порту 9090. Открывайте её только в доверенной сети.')));
         }
-        if (profile && info.installed) {
-            for (const [id,label] of Object.entries({home:'Обзор',lists:'Списки',settings:'Настройки',subscription:'Подписка',yaml:'YAML',kernel:'Ядро',logs:'Журнал'})) {
-                const b=button(label,()=>navigate(id));
-                b.dataset.page=id;
-                b.className='cc-tab'+(id==='home'?' cc-current':'');
-                nav.append(b);
-            }
-        }
-        root.append(E('style',{},[
-            '.cc-nav{display:flex;flex-wrap:wrap;gap:0 12px;margin:0 0 16px;border-bottom:1px solid #8795a450}.cc-nav:empty{display:none}.cc .cc-tab{background:none;color:inherit;box-shadow:none;border:0;border-bottom:3px solid transparent;cursor:pointer;font:inherit;padding:10px 6px;border-radius:0}.cc .cc-tab:hover,.cc .cc-current{border-bottom-color:#287ddd!important;color:#287ddd;font-weight:600}',
-            '.cc-list,.cc-field,.cc-lists{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}.cc-list{padding:16px 0;border-top:1px solid #8795a450}.cc-list-head{display:grid;align-items:center;gap:12px;grid-template-columns:minmax(0,1fr) minmax(140px,1fr) auto auto}.cc-list-head p{opacity:.75;font-size:.92em}.cc .cc-field{cursor:default;margin:0}.cc-list-head strong{overflow-wrap:anywhere}',
-            '.cc .cc-field input,.cc .cc-field textarea,.cc .cc-panel select{width:100%;min-width:0;max-width:100%;box-sizing:border-box}.cc textarea{font:14px/1.6 monospace;padding:10px;resize:vertical}.cc .cc-pending{font-size:.92em}.cc .cc-upx{margin:0}.cc .cc-log{max-height:55vh;font:13px/1.5 monospace;padding:12px;background:#101b28;color:#e3eefc}.cc .cc-row input{min-width:0;max-width:100%}@media(max-width:720px){.cc-list-head{grid-template-columns:minmax(0,1fr) auto}.cc-list-head select{grid-row:2;grid-column:1/-1}.cc-nav{gap:0 5px}.cc .cc-tab{padding:10px 4px}}',
+        header();
+        root.append(E('style',{},`
+            .cc-nav{display:flex;flex-wrap:wrap;gap:0 12px;margin:0 0 16px;border-bottom:1px solid #8795a450}
+            .cc-nav:empty{display:none}
+            .cc .cc-tab{background:none;color:inherit;box-shadow:none;border:0;border-bottom:3px solid transparent;cursor:pointer;font:inherit;padding:10px 6px;border-radius:0}
+            .cc .cc-tab:hover,.cc .cc-current{border-bottom-color:#287ddd!important;color:#287ddd;font-weight:600}
+            .cc-list,.cc-field,.cc-lists{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+            .cc-list{padding:16px 0;border-top:1px solid #8795a450}
+            .cc-list-head{display:grid;align-items:center;gap:12px;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto auto}
+            .cc-list-head p{opacity:.75;font-size:.92em}
+            .cc .cc-field{cursor:default;margin:0}
+            .cc-list-head strong{overflow-wrap:anywhere}
+            .cc .cc-field input,.cc .cc-field textarea,.cc .cc-panel select{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+            .cc textarea{font:14px/1.6 monospace;padding:10px;resize:vertical}
+            .cc .cc-pending{font-size:.92em}
+            .cc .cc-upx{margin:0}
+            .cc .cc-log{max-height:55vh;font:13px/1.5 monospace;padding:12px;background:#101b28;color:#e3eefc}
+            .cc .cc-row input{min-width:0;max-width:100%}
 
-            `
+
             .cc-settings,.cc-stack,.cc-group,.cc-devices,.cc-interfaces {
                 display:grid; grid-template-columns:minmax(0,1fr); gap:14px
             }
@@ -958,20 +1193,122 @@ return view.extend({
                 .cc-settings .cc-devices .cc-row {gap:4px 16px}
                 .cc-settings .cc-log-options {gap:6px}
             }
-            @media (max-width:480px) {
-                .cc .cc-nav {gap:0}
-                .cc .cc-nav .cc-tab {flex:1 0 24%; padding:11px 2px; min-width:max-content}
+            .cc{max-width:900px;margin:12px auto}
+            .cc-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+            .cc-head{align-items:center;margin-bottom:16px}
+            .cc-panel{border:1px solid #8795a452;border-radius:12px;padding:clamp(14px,3vw,26px);display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+            .cc h2,.cc h3,.cc p{margin:0}
+            .cc p{line-height:1.55}
+            .cc-on,.cc-off{padding:7px 12px;border-radius:18px;background:#8194aa20}
+            .cc-on{background:#13976e20;color:#10956c}
+            .cc-row .btn{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}
+            .cc label{overflow-wrap:anywhere}
+            .cc-choices{display:grid;gap:10px}
+            .cc .cc-choice{display:grid;align-items:center;grid-template-columns:auto 1fr auto;gap:6px 12px;padding:15px;margin:0;border:1px solid #8795a470;border-radius:10px;text-align:left}
+            .cc .cc-choice input{margin:0}
+            .cc .cc-choice strong{font-size:1.12em}
+            .cc .cc-desc{grid-column:2/4;line-height:1.55}
+            .cc .cc-selected{background:#3187dc10;border-color:#3187dc;box-shadow:inset 0 0 0 1px #3187dc}
+            .cc-upx{display:flex;align-items:center;gap:8px}
+            .cc-upx input,.cc-choice input{accent-color:#287dd3}
+            .cc input[type=password]{width:100%;max-width:none;box-sizing:border-box}
+            .cc-status,.cc pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;margin:12px 0}
+            .cc-error{color:#d34b3c}
+            .cc label{cursor:pointer}
+            .cc {container:concord / inline-size; line-height:1.45}
+            .cc .cc-head {display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px 14px}
+            .cc .cc-head h2 {font-size:1.75em; line-height:1.3}
+            .cc .cc-head p,.cc .cc-panel p,.cc .cc-choice .cc-desc,.cc .cc-coverage span {
+                font-size:1em; opacity:.83; line-height:1.5; overflow-wrap:anywhere
             }
-            `,
-            '.cc{max-width:900px;margin:12px auto}.cc-head,.cc-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.cc-head{justify-content:space-between;margin-bottom:16px}',
-            '.cc-panel{border:1px solid #8795a452;border-radius:12px;padding:clamp(14px,3vw,26px);display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}',
-            '.cc h2,.cc h3,.cc p{margin:0}.cc p{line-height:1.55}.cc-on,.cc-off{padding:7px 12px;border-radius:18px;background:#8194aa20}.cc-on{background:#13976e20;color:#10956c}',
-            '.cc-row .btn{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}.cc label{overflow-wrap:anywhere}.cc-choices{display:grid;gap:10px}.cc .cc-choice{display:grid;align-items:center;grid-template-columns:auto 1fr auto;gap:6px 12px;padding:15px;margin:0;border:1px solid #8795a470;border-radius:10px;text-align:left}.cc .cc-choice input{margin:0}.cc .cc-choice strong{font-size:1.12em}.cc .cc-desc{grid-column:2/4;line-height:1.55}.cc .cc-selected{background:#3187dc10;border-color:#3187dc;box-shadow:inset 0 0 0 1px #3187dc}.cc-upx{display:flex;align-items:center;gap:8px}.cc-upx input,.cc-choice input{accent-color:#287dd3}',
-            '.cc input[type=password]{width:100%;max-width:none;box-sizing:border-box}.cc-status,.cc pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;margin:12px 0}.cc-error{color:#d34b3c}.cc label{cursor:pointer}'
-        ].join('')),summary,nav,main,feedback);
-        if (!profile) root.append(row(button('Журнал',()=>navigate('logs')),button('Обновить статус',()=>location.reload())));
+            .cc .cc-language {width:auto; min-width:0; max-width:100%; min-height:34px; margin:0}
+            .cc .cc-tab {font-weight:600; transition:none; min-height:40px}
+            .cc .cc-tab:focus-visible,.cc summary:focus-visible {outline:2px solid #287ddd; outline-offset:-2px}
+            .cc .cc-panel h3 {line-height:1.35; font-size:1.36em; overflow-wrap:anywhere}
+            .cc .cc-panel .cc-field {gap:6px; min-width:0; white-space:normal}
+            .cc .cc-field input,.cc .cc-panel select,.cc .cc-row input[type=search] {min-height:36px; margin:0}
+            .cc .cc-panel input[type=search] {box-sizing:border-box; width:100%; min-width:0}
+            .cc .cc-row .btn {min-height:36px; margin:0; padding:7px 13px; line-height:1.35; border-radius:5px}
+            .cc .cc-row .btn.cbi-button-action {color:white; background:#196bc3; border-color:#196bc3; text-shadow:none}
+            .cc .cc-row .btn.cbi-button-action:hover {background:#15569b}
+            .cc .cc-row .btn:disabled {opacity:.55}
+            .cc .cc-panel .cc-log-actions {display:grid; grid-template-columns:auto 1fr auto auto}
+            .cc .cc-log-actions span {white-space:nowrap; font-variant-numeric:tabular-nums}
+            .cc .cc-row .cc-pending {opacity:.82}
+            .cc .cc-row .cc-pending:empty,.cc .cc-status:empty {display:none}
+            .cc .cc-status:not(:empty) {padding:10px 12px; border-left:3px solid currentColor; line-height:1.55}
+            .cc .cc-tools {margin-top:16px}
+            .cc .cc-tools .btn {padding:4px 8px; border:0; background:none; box-shadow:none; color:inherit}
+            .cc .cc-panel[data-tab=subscription] .cc-choices {grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+            .cc .cc-panel[data-tab=subscription] .cc-coverage {align-content:start}
+            .cc .cc-settings .cc-more p {font-size:.96em}
+            .cc .cc-panel .cc-settings .cc-more strong {font-weight:600}
+            @container concord (max-width:620px) {
+                .cc .cc-panel[data-tab=subscription] .cc-row .cbi-button-action {flex-basis:100%}
+            }
+            .cc .cc-more {margin:0; padding:0; background:none; border:none; min-width:0}
+            .cc .cc-more > summary {cursor:pointer; font-weight:600; line-height:1.45; padding:5px 0; text-decoration:underline; text-underline-offset:3px; text-decoration-color:#287ddd}
+            .cc .cc-more[open] > :not(summary) {margin:8px 0 0; max-width:78ch}
+            .cc .cc-facts {margin:0; display:grid; gap:14px; grid-template-columns:2fr 1fr 1fr; border-block:1px solid #8795a450; padding:16px 0}
+            .cc .cc-facts dt,.cc .cc-facts dd {margin:0; line-height:1.5; overflow-wrap:anywhere}
+            .cc .cc-facts dt {font-size:.94em; font-weight:400; opacity:.8}
+            .cc .cc-facts dd {font-weight:600}
+            .cc .cc-coverage {display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center;
+                gap:4px 10px; margin:0; padding:12px; border:1px solid #8795a470; border-radius:8px; white-space:normal}
+            .cc .cc-coverage span {grid-column:2}
+            .cc .cc-coverage input {margin:0}
+            .cc .cc-coverage:has(input:checked) {border-color:#3187dc; box-shadow:inset 0 0 0 1px #3187dc; background:#3187dc10}
+            .cc .cc-choice {grid-template-columns:auto minmax(0,1fr) auto; white-space:normal}
+            .cc .cc-choice .cc-desc {grid-column:2/-1}
+            .cc .cc-upx {min-height:32px; white-space:normal}
+            .cc .cc-upx input {flex:none; margin:0}
+            .cc .cc-row input[type=search] {flex:1 1 200px}
+            .cc .cc-list-head .btn {min-height:34px; margin:0; white-space:normal}
+            .cc .cc-list-head p {font-size:.94em}
+            .cc .cc-list .cc-path {font:12px/1.5 monospace; overflow-wrap:anywhere; opacity:.75}
+            .cc .cc-filters {display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:10px}
+            .cc .cc-log {max-height:min(55vh,560px); box-sizing:border-box; margin:0; min-height:10em; width:100%; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word}
+            .cc #editor {height:clamp(290px,52vh,640px); min-width:0; overflow:hidden; border-radius:6px}
+            @container concord (max-width:620px) {
+                .cc .cc-head {grid-template-columns:minmax(0,1fr) auto; gap:8px}
+                .cc .cc-head h2 {font-size:1.45em}
+                .cc .cc-head .cc-language {grid-area:1/2; min-height:38px; max-width:112px}
+                .cc .cc-head span {grid-column:1/-1; justify-self:start; padding:4px 10px; font-size:.94em}
+                .cc .cc-nav {display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:0}
+                .cc .cc-nav .cc-tab {grid-column:span 3; min-width:0; min-height:44px; padding:10px 1px; white-space:normal; overflow-wrap:anywhere}
+                .cc .cc-nav .cc-tab:nth-child(n+5) {grid-column:span 4}
+                .cc .cc-row .btn {flex:1 1 auto; min-height:42px}
+                .cc .cc-panel .cc-row .cc-pending {flex-basis:100%}
+                .cc .cc-list-head {grid-template-columns:minmax(0,1fr) auto; gap:8px}
+                .cc .cc-list-head select {grid-row:2; grid-column:1}
+                .cc .cc-list-head .btn {grid-area:2/2; min-height:40px}
+                .cc .cc-list-head .cc-upx {grid-area:1/2; min-height:36px}
+                .cc .cc-list-head .cc-locked {grid-column:1/-1}
+                .cc .cc-field input,.cc .cc-panel select,.cc .cc-panel input[type=search] {min-height:40px}
+                .cc .cc-facts {grid-template-columns:1fr 1fr; gap:10px}
+                .cc .cc-facts > :first-child {grid-column:1/-1}
+                .cc .cc-filters {grid-template-columns:minmax(0,1fr)}
+                .cc .cc-panel .cc-log-actions {grid-template-columns:minmax(0,1fr) minmax(0,1.5fr)}
+                .cc .cc-log-actions span {justify-self:end}
+                .cc .cc-log-actions .cc-upx {grid-column:1/-1}
+                .cc .cc-log-actions span {grid-row:1; grid-column:2}
+                .cc .cc-panel .cc-log-actions .cc-upx {grid-row:1; padding-right:66px}
+                .cc .cc-panel .cc-log-actions .btn {padding:6px}
+                .cc .cc-row input[type=search] {flex-basis:100%}
+                .cc .cc-choice {gap:5px 8px; padding:12px}
+                .cc .cc-choice .cc-desc {grid-column:1/-1}
+                .cc .cc-coverage span {grid-column:1/-1}
+                .cc .cc-more > summary {padding:8px 0}
+            }
+            @container concord (max-width:355px) {
+                .cc .cc-nav .cc-tab {font-size:.92em}
+                .cc .cc-panel {padding:12px; gap:12px}
+                .cc .cc-choice {padding:10px}
+            }
+        `),summary,nav,main,feedback);
+        if (!profile) root.append(setupTools);
         if (info.busy) {
-            show('Операция выполняется', para('Можно вернуться позже. Страница обновится после завершения.'));
+            show(tr('Operation in progress','Операция выполняется'), para(tr('You can come back later. The page will refresh when the operation finishes.','Можно вернуться позже. Страница обновится после завершения.')));
             action().catch(e => { home(); notify(e.message, true); });
         } else home();
         return root;
