@@ -1,12 +1,12 @@
 Package: luci-app-concord-clash
-Version: 0.1.6-r1
+Version: 0.1.7-r1
 Architecture: all
 Depends: luci-base, rpcd-mod-file, curl, ca-bundle, ip-full, kmod-nft-tproxy, jsonfilter
-Installed-Size: 3177028
+Installed-Size: 3180740
 Section: luci
 Maintainer: Concord Clash
 Description: LuCI wizard for Concord and MetaCubeXD
-Filename: luci-app-concord-clash_0.1.6-r1_all.ipk
-Size: 2762026
-SHA256sum: cd16e39c78d58fb654145794be68c364714f53f9d5513b8792de9fc53a034392
+Filename: luci-app-concord-clash_0.1.7-r1_all.ipk
+Size: 2762892
+SHA256sum: 1240bca81a2dbe2e10f14793f3d9ea918f15d908222183eda26c9882d096d55e
 
