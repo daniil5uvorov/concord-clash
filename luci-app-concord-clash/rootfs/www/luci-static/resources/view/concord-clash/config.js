@@ -12,15 +12,23 @@ const categories = {
     full: ['Full', 'Всё из Extended плюс VMess, Trojan, HTTP, SOCKS5, SSH, SSR, Hysteria, Gost Relay, Snell и ShadowQUIC.']
 };
 
-function releaseBuild(text, arch, category) {
+function coreChoice(text, arch, category, freeKiB, override) {
+    const sizes = {};
     for (const row of text.trim().split('\n')) {
-        const [target, flags, packing, size, digest, url] = row.split(' ');
-        if (target !== arch || packing !== 'upx' || !url ||
-            !url.endsWith('/concord-' + arch + '-' + category + '-upx')) continue;
+        const [target, , packing, size, , url] = row.split(' ');
+        if (target !== arch || !['raw','upx'].includes(packing) || !url ||
+            !url.endsWith('/concord-' + arch + '-' + category + '-' + packing)) continue;
         const bytes = Number(size);
-        if (Number.isSafeInteger(bytes) && bytes > 0) return {bytes, count: flags.split(',').length};
+        if (Number.isSafeInteger(bytes) && bytes > 0) sizes[packing] = bytes;
     }
-    return null;
+    if (!sizes.raw && !sizes.upx) return null;
+    // Keep the installed core for rollback until the new one starts.
+    const required = bytes => Math.ceil(bytes / 1024) + 1024;
+    const canSwitch = !!(sizes.raw && sizes.upx);
+    const automatic = sizes.raw && (!sizes.upx || required(sizes.raw) <= freeKiB) ? 'raw' : 'upx';
+    const packing = canSwitch && override ? override : automatic;
+    const bytes = sizes[packing];
+    return {packing, bytes, canSwitch, missing: Math.max(0, required(bytes) - freeKiB)};
 }
 
 function dashboard(host, secret) {
@@ -131,44 +139,64 @@ return view.extend({
             E('div', {}, [E('h2', {}, 'Concord Clash'), para(info.firmware + '  ·  Свободно ' + mib(info.free * 1024))]),
             E('span', {class:info.running ? 'cc-on' : 'cc-off'}, info.running ? '●  Работает' : info.installed ? 'Остановлен' : 'Ядро не установлено')
         ]);
-        const active = info.installed ? build.trim().split(' ')[0] : '';
-        const kernel = info.installed ? [para('Concord · ' + (categories[active]?.[0] || 'Установлено') + ' · ' + mib(info.size)),
+        const [active, installedFormat] = info.installed ? build.trim().split(' ') : [];
+        const formatName = packing => packing === 'raw' ? 'Без UPX' : 'UPX';
+        const installedLabel = ['raw','upx'].includes(installedFormat) ? ' · ' + formatName(installedFormat) : '';
+        const kernel = info.installed ? [para('Concord · ' + (categories[active]?.[0] || 'Установлено') + installedLabel + ' · ' + mib(info.size)),
             ...(categories[active] ? [para(categories[active][1])] : [])] : [];
 
         function chooseCore() {
             let choice = categories[active] ? active : 'popular';
+            let override = null;
             const cards = [];
-            const detail = para('');
-            const install = button('Установить ядро', () => action('install', choice), true);
+            const detail = E('p', {role:'status', style:'white-space:pre-line'});
+            const upx = E('input', {type:'checkbox', name:'cc-upx'});
+            const automatic = button('Автовыбор', () => { override = null; select(choice); });
+            const install = button('Установить ядро', () => action('install', choice, override || 'auto'), true);
+            upx.onchange = () => { override = upx.checked ? 'upx' : 'raw'; select(choice); };
             function select(id) {
                 choice = id;
-                for (const [key, radio, label] of cards) {
+                let file;
+                for (const [key, radio, label, size] of cards) {
                     radio.checked = key === id;
                     label.classList.toggle('cc-selected', radio.checked);
+                    const candidate = coreChoice(catalog, info.arch, key, info.free, override);
+                    size.textContent = candidate ? mib(candidate.bytes) : 'Недоступно';
+                    if (radio.checked) file = candidate;
                 }
-                const file = releaseBuild(catalog, info.arch, id);
-                const fits = file && file.bytes + 1048576 < info.free * 1024;
-                install.disabled = !fits;
+                upx.checked = file?.packing === 'upx';
+                upx.disabled = !file?.canSwitch;
+                automatic.style.display = file?.canSwitch && override ? '' : 'none';
+                install.disabled = !file || file.missing > 0;
                 install.textContent = 'Установить ' + categories[id][0];
-                detail.textContent = !file ? 'Для этой прошивки нет сборки в каталоге.' :
-                    !fits ? 'Недостаточно места. Освободите ещё ' + mib(file.bytes + 1048576 - info.free * 1024) + '.' :
-                    'GitHub Releases · ' + architectures[info.arch] + ' · UPX · ' + mib(file.bytes);
+                if (!file) {
+                    detail.textContent = 'Для этой прошивки нет сборки в каталоге.';
+                    return;
+                }
+                const message = [architectures[info.arch] + ' · ' + formatName(file.packing) + ' · ' + mib(file.bytes)];
+                if (!file.canSwitch) message.push('Для этой архитектуры доступен только один формат.');
+                else if (!override && upx.checked) message.push('UPX выбран автоматически. Для несжатого ядра мало места.');
+                if (file.missing) {
+                    const shortfall = file.missing < 1024 ? file.missing + ' КиБ' : (Math.ceil(file.missing * 10 / 1024) / 10) + ' МиБ';
+                    message.push('Не хватает ' + shortfall + ' с учётом запаса 1 МиБ.');
+                } else message.push('При проверке места учитывается запас 1 МиБ.');
+                detail.textContent = message.join('\n');
             }
             const list = E('div', {class:'cc-choices'}, Object.entries(categories).map(([id, [title, description]]) => {
-                const file = releaseBuild(catalog, info.arch, id);
                 const radio = E('input', {type:'radio', name:'cc-category', value:id});
                 radio.onchange = () => select(id);
+                const size = E('span');
                 const card = E('label', {class:'cc-choice'}, [
-                    radio, E('strong',{}, title), E('span',{},file ? mib(file.bytes) : 'Недоступно'),
-                    E('span',{class:'cc-desc'}, description)
+                    radio, E('strong',{}, title), size, E('span',{class:'cc-desc'}, description)
                 ]);
-                cards.push([id,radio,card]);
+                cards.push([id,radio,card,size]);
                 return card;
             }));
             select(choice);
             show(info.installed ? 'Сменить ядро' : 'Выберите ядро',
                 para('MetaCubeXD уже установлена. Выберите набор, который поддерживает все узлы вашей подписки.'),
-                list, detail, row(...(info.installed ? [button('Назад', home)] : []), install));
+                list, row(E('label', {class:'cc-upx'}, [upx, ' Использовать сжатое ядро (UPX)']), automatic),
+                detail, row(...(info.installed ? [button('Назад', home)] : []), install));
         }
         function configure() {
             const link = E('input', {type:'password', autocomplete:'off', placeholder:'https://…'});
@@ -231,7 +259,7 @@ return view.extend({
             '.cc{max-width:900px;margin:12px auto}.cc-head,.cc-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.cc-head{justify-content:space-between;margin-bottom:16px}',
             '.cc-panel{border:1px solid #8795a452;border-radius:12px;padding:clamp(14px,3vw,26px);display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}',
             '.cc h2,.cc h3,.cc p{margin:0}.cc p{line-height:1.55}.cc-on,.cc-off{padding:7px 12px;border-radius:18px;background:#8194aa20}.cc-on{background:#13976e20;color:#10956c}',
-            '.cc-row .btn{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}.cc label{overflow-wrap:anywhere}.cc-choices{display:grid;gap:10px}.cc .cc-choice{display:grid;align-items:center;grid-template-columns:auto 1fr auto;gap:6px 12px;padding:15px;margin:0;border:1px solid #8795a470;border-radius:10px;text-align:left}.cc .cc-choice input{margin:0}.cc .cc-choice strong{font-size:1.12em}.cc .cc-desc{grid-column:2/4;line-height:1.55}.cc .cc-selected{background:#3187dc10;border-color:#3187dc;box-shadow:inset 0 0 0 1px #3187dc}.cc-choice input{accent-color:#287dd3}',
+            '.cc-row .btn{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}.cc label{overflow-wrap:anywhere}.cc-choices{display:grid;gap:10px}.cc .cc-choice{display:grid;align-items:center;grid-template-columns:auto 1fr auto;gap:6px 12px;padding:15px;margin:0;border:1px solid #8795a470;border-radius:10px;text-align:left}.cc .cc-choice input{margin:0}.cc .cc-choice strong{font-size:1.12em}.cc .cc-desc{grid-column:2/4;line-height:1.55}.cc .cc-selected{background:#3187dc10;border-color:#3187dc;box-shadow:inset 0 0 0 1px #3187dc}.cc-upx{display:flex;align-items:center;gap:8px}.cc-upx input,.cc-choice input{accent-color:#287dd3}',
             '.cc input[type=password]{width:100%;max-width:none;box-sizing:border-box}.cc-status,.cc pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;margin:12px 0}.cc-error{color:#d34b3c}.cc label{cursor:pointer}'
         ].join('')),summary,main,feedback, row(button('Журнал', async () => show('Журнал',E('pre',{},document.createTextNode((await call('logs')) || 'Записей пока нет')),button('Назад',home))),
             button('Обновить статус',()=>location.reload())));

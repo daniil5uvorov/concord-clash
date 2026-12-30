@@ -1,4 +1,10 @@
-# Verification for v0.1.1
+# Verification for LuCI v0.1.2
+
+The wizard used the same v0.1.1 core catalog in both tests. A mobile browser viewport (390 px) selected uncompressed Popular on an ARM64 OpenWrt 25.12.7 VM with 469 MiB free. On an x86-64 OpenWrt 24.10.8 VM limited to 24.8 MiB free, it selected UPX. Both downloads completed and matched the catalog hashes. Switching to UPX manually on the running ARM64 VM restarted the service with the same profile.
+
+The tests cover exact space thresholds, the 1 MiB reserve, insufficient space, manual overrides, returning to automatic mode and architectures with only one available format. The installer rejected invalid requests without replacing the current binary.
+
+## Core verification for v0.1.1
 
 The test machines used official OpenWrt images with verified SHA-256 checksums. The release cores were cross-compiled on Apple Silicon using Rust 1.100.0, cargo-zigbuild 0.23.0, Zig 0.17.0 and UPX 5.3.1. The source revision was [Concord 75f4014](https://github.com/concord-net/concord/tree/75f4014f32e149732979cf167485820199263400).
 

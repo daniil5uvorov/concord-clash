@@ -17,7 +17,7 @@ Set up the [Concord](https://github.com/concord-net/concord/tree/75f4014f32e1497
 
 The universal package contains LuCI and MetaCubeXD. The wizard detects the router's architecture and downloads the selected core from GitHub Releases. There is no build step on your phone, computer or router.
 
-If your router cannot reach GitHub, download a package with the exact `DISTRIB_ARCH` suffix of your firmware. It includes the Popular core. Your router still needs access to its OpenWrt feeds for any missing dependencies.
+If your router cannot reach GitHub, download a package with the exact `DISTRIB_ARCH` suffix of your firmware. It includes the UPX-compressed Popular core. You can switch formats later from the core selection screen. Your router still needs access to its OpenWrt feeds for any missing dependencies.
 
 ## First setup
 
@@ -38,6 +38,14 @@ The current wizard uses Russian labels. The three profile names are the same in 
 | **Full** | Extended plus VMess, Trojan, HTTP, SOCKS5, SSH, SSR, Hysteria, Gost Relay, Snell and ShadowQUIC |
 
 Every profile supports VLESS with REALITY and XHTTP together. Set `network: xhttp` and use `reality-opts` and `xhttp-opts`. The tested mode is `stream-one`. This revision does not support REALITY over XHTTP with HTTP/3. AmneziaWG uses `amnezia-wg-option` on a `wireguard` node. Full includes all 20 supported outbound protocols. EasyTier and Tailscale require separate libraries and are excluded.
+
+### Automatic compression
+
+On ARM64 and x86-64, the wizard selects the uncompressed binary when there is enough free space for the selected profile plus a 1 MiB reserve. Otherwise it selects UPX. If neither format fits, the wizard shows the shortfall and disables installation.
+
+Toggle **UPX** to override the choice. The sizes update immediately. Your choice stays in effect as you switch profiles until you click **Автовыбор** (automatic selection) or leave the screen. An explicit choice is never silently replaced. ARMv7 and i686 only have UPX builds.
+
+Use **Сменить ядро** (change core) to change the format of an existing installation. Updating the LuCI package alone does not decompress the installed core.
 
 ![Choosing a profile in LuCI](docs/wizard-mobile.png)
 

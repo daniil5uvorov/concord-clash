@@ -10,16 +10,34 @@ assert.throws(() => subscription('http://insecure.local'));
 assert.throws(() => subscription('https://x.net\nexternal-ui: /'));
 assert.ok(subscription('https://x.net/a?x=1&b=2').includes('https://x.net/a?x=1&b=2'));
 assert.match(subscription('https://x.net/proxies'),/^    proxy: DIRECT$/m);
-const {releaseBuild}=Function(js.split('return view.extend')[0]+'\nreturn {releaseBuild}')();
-const list = [
- 'aarch64 anytls,vless upx 123 000 https://github.com/x/y/releases/download/v1/concord-aarch64-popular-upx',
- 'aarch64 anytls,vless raw 300 000 https://github.com/x/y/releases/download/v1/concord-aarch64-popular-raw',
- 'x86_64 anytls,vless upx 99 000 https://github.com/x/y/releases/download/v1/concord-x86_64-popular-upx',
- 'aarch64 anytls,ss,vless upx 155 000 https://github.com/x/y/releases/download/v1/concord-aarch64-extended-upx'
-].join('\n');
-assert.equal(releaseBuild(list,'aarch64','popular').bytes,123);
-assert.equal(releaseBuild(list,'aarch64','extended').bytes,155);
-assert.equal(releaseBuild(list,'aarch64','full'),null);
-assert.equal(releaseBuild(list,'x86_64','popular').bytes,99);
-assert.doesNotMatch(js,/builder\.tmp|type:'checkbox'/);
+const {coreChoice}=Function(js.split('return view.extend')[0]+'\nreturn {coreChoice}')();
+const list = fs.readFileSync('luci-app-concord-clash/rootfs/opt/concord-clash/catalog','utf8');
+for (const arch of ['aarch64','x86_64','armv7','i686']) {
+    const both = ['aarch64','x86_64'].includes(arch);
+    for (const id of ['popular','extended','full']) {
+        const choose = (free, override) => coreChoice(list, arch, id, free, override);
+        const large = choose(100000);
+        assert.equal(large.packing, both ? 'raw' : 'upx');
+        assert.equal(large.canSwitch, both);
+        assert.equal(large.missing, 0);
+        const packed = choose(100000, 'upx');
+        assert.equal(packed.packing, 'upx');
+        const minimum = 1024 + Math.ceil(packed.bytes/1024);
+        assert.equal(choose(minimum).missing, 0);
+        assert.equal(choose(minimum-1).missing, 1);
+        assert.equal(choose(0).packing, 'upx');
+        assert.equal(choose(minimum).packing, 'upx');
+        if (both) {
+            const threshold = 1024 + Math.ceil(large.bytes/1024);
+            assert.equal(choose(threshold).packing, 'raw');
+            assert.equal(choose(threshold-1).packing, 'upx');
+            assert.equal(choose(minimum,'raw').packing, 'raw');
+            assert.equal(choose(minimum,'raw').missing, threshold-minimum);
+            assert.ok(packed.bytes < large.bytes);
+        }
+    }
+}
+assert.equal(coreChoice(list,'unsupported','full',999999),null);
+assert.equal(coreChoice('', 'aarch64', 'popular', 50000),null);
+assert.doesNotMatch(js,/builder\.tmp/);
 assert.match(js,/VLESS · REALITY · XHTTP/);
