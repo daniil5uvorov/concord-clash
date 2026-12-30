@@ -1,4 +1,18 @@
-# Verification for LuCI v0.1.2
+# Verification
+
+## LuCI v0.1.4
+
+An OpenWrt 25.12.2 ARM64 VM ran the Popular core from the v0.1.3 catalog. The test used a local subscription fixture, an explicit HTTP proxy request and LuCI in Chromium. A domain list created through the form appeared in the YAML editor. A route edited in YAML appeared back in the form. The controller log showed the matching list and DIRECT or REJECT as selected.
+
+A TXT import created 5,300 domains. The browser saved the 163,945-byte profile, read it back, then removed the list. The Concord PID stayed the same during the rule reload. An ordinary successful connection appeared at info and debug levels, was absent at warning level and the collector was off at silent level.
+
+On the ARM64 VM, the branch URL initially returned a cached 0.1.3 index. The test upgraded from 0.1.2 to 0.1.3, then to 0.1.4 using the signed index at feed commit `2314e75`. SHA-256 checks confirmed that the subscription profile, core executable, mode, build selection and panel secret were unchanged. After the service restarted, the subscription group and both LAN interception rules were active.
+
+On OpenWrt 24.10.8 x86-64, installing the universal IPK over 0.1.2 preserved the profile and UPX core. LuCI opened the settings, lists and logs. A local HTTP proxy request produced a DIRECT entry.
+
+These tests used disposable virtual machines. They do not measure throughput or transparent forwarding on physical routers.
+
+## LuCI v0.1.2
 
 The wizard used the same v0.1.1 core catalog in both tests. A mobile browser viewport (390 px) selected uncompressed Popular on an ARM64 OpenWrt 25.12.7 VM with 469 MiB free. On an x86-64 OpenWrt 24.10.8 VM limited to 24.8 MiB free, it selected UPX. Both downloads completed and matched the catalog hashes. Switching to UPX manually on the running ARM64 VM restarted the service with the same profile.
 

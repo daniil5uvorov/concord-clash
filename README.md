@@ -41,7 +41,7 @@ The current wizard uses Russian labels. The three profile names are the same in 
 
 ## Managing an existing profile
 
-After setup, open **Services → Concord Clash**. Navigation labels below follow the Russian UI.
+After setup, open **Services → Concord Clash**. Navigation labels below follow the Russian UI. See the [list editor](docs/routing-lists.png) and [service settings](docs/settings.png).
 
 - **Списки** creates local domain and IPv4/CIDR lists. Paste one entry per line or import a TXT file. `example.org` includes subdomains. Use `=example.org` for one exact host. Choose a proxy group, an individual outbound, DIRECT or REJECT. Use the MATCH selector for all other traffic. Put exceptions above broader lists.
 - **YAML** shows the same draft. A new list adds an inline `cc-*` entry to `rule-providers` and a matching `RULE-SET` in `rules`. Changing a route there updates the form. Disabling a list keeps its payload and removes the active rule. Imported providers retain their sources. Edit complex rules and multi-route providers in YAML.
@@ -90,7 +90,7 @@ The LuCI package pins the URLs, sizes and SHA-256 digests of the core release. A
 
 Package installation does not redirect traffic. Local mode serves HTTP and SOCKS5 on `127.0.0.1:7890`. Avoid running multiple proxies on the same ports.
 
-LAN mode uses nftables TPROXY for public IPv4 TCP and UDP traffic from the `lan` interface, except ports 53, 67 and 68. DNS, IPv6, private addresses and the router's own traffic retain their usual routes. This mode requires fw4, ip-full, kmod-nft-tproxy, rule priority 10521 and routing table 52201. Stopping the service removes its rules. There is no kill switch. TUN, iptables and SSClash's separate ruleset editor are outside this release.
+LAN mode uses nftables TPROXY for public IPv4 TCP and UDP traffic from the selected interface (by default `lan`), except ports 53, 67 and 68. DNS, IPv6, private addresses and the router's own traffic retain their usual routes. This mode requires fw4, ip-full, kmod-nft-tproxy, rule priority 10521 and routing table 52201. Stopping the service removes its rules. There is no kill switch. The built-in list editor stores rules in the profile. TUN and iptables are outside this release.
 
 [MetaCubeXD](https://github.com/MetaCubeX/metacubexd/tree/6691dd6aedb5b1afb7b881308538a5be623c70d2) ships in every package. Concord serves the dashboard from a real `ui` directory under `/tmp/concord-clash`. Persistent settings live in `/opt/concord-clash`. Rebooting clears runtime changes, cached subscriptions and downloaded geodata from RAM. Save permanent changes in LuCI.
 
