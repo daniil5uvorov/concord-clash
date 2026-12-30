@@ -1,10 +1,14 @@
 # Concord Clash
 
-Set up the [Concord](https://github.com/concord-net/concord/tree/75f4014f32e149732979cf167485820199263400) proxy core from LuCI on OpenWrt. This fork of [SSClash 4.7.1](https://github.com/zerolabnet/SSClash/tree/4ee3075) includes a first-run wizard and a local MetaCubeXD dashboard. You can install it from a phone, Windows, macOS or Linux using a browser.
+Set up the [Concord](https://github.com/concord-net/concord/tree/75f4014f32e149732979cf167485820199263400) proxy core from LuCI on OpenWrt. This fork of [SSClash 4.7.1](https://github.com/zerolabnet/SSClash/tree/4ee3075) includes a first-run wizard and a local MetaCubeXD dashboard. Configure it in a browser on your phone or computer.
 
 **[Download Concord Clash](https://github.com/daniil5uvorov/concord-clash/releases/latest)** · [Standalone cores](https://github.com/daniil5uvorov/concord-openwrt/releases/latest) · [Test results](docs/verification.md)
 
-## Which file should I download?
+## Install with the LuCI package manager
+
+**[Enable the signed Concord Clash feed](docs/feed.md)**, update the package lists under **System → Software**, search for `luci-app-concord-clash` and click **Install**. This optional third-party feed supports OpenWrt 24.10 and 25.12. OpenWrt 24.10 supports setup by URL in LuCI. On 25.12, adding the public key requires a one-time SSH session.
+
+## Which file should I download for manual installation?
 
 | OpenWrt | Package manager | Recommended package |
 | --- | --- | --- |
@@ -17,7 +21,7 @@ If your router cannot reach GitHub, download a package with the exact `DISTRIB_A
 
 ## First setup
 
-1. Verify the file against `SHA256SUMS` from the release. In LuCI, open **System → Software** or **Packages**, update the package lists and upload the file. The packages are outside the official OpenWrt feed. Manual APK installation may require allowing an unsigned local package.
+1. If you installed from the feed, skip to step 2. For manual installation, verify the file against `SHA256SUMS` from the release. In LuCI, open **System → Software** or **Packages**, update the package lists and upload the file. The packages are outside the official OpenWrt feed. The APK files on the release page are unsigned. On OpenWrt 25.12, use the signed feed above to install through LuCI.
 2. Open **Services → Concord Clash**. Select **Popular**, **Extended** or **Full** and press the install button. The wizard displays the download size and checks the available space. If your package includes a core, you can go straight to the configuration step.
 3. Enter an HTTPS URL for a Clash subscription or paste a trusted YAML configuration. Remove `external-controller`, `external-ui`, `secret`, `allow-lan`, `mixed-port` and `tproxy-port` from imported YAML. The wizard sets these fields. The sample DIRECT profile sends traffic directly.
 4. Choose local mode first, then validate and start the service. Open **MetaCubeXD** from LuCI to check your nodes and proxy groups.
