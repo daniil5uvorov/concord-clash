@@ -14,7 +14,7 @@ Select a bundle that covers your subscription. The wizard detects the router arc
 
 ## Overview and updates
 
-Use **Check for updates** to preview a release. **Update all** runs the check and installs available updates in one action. The screenshot shows the staged upgrade from 0.1.8 to 0.1.9 with an already current core. [Installation and recovery](feed.md#first-run-and-updates).
+Use **Check for updates** to preview a release. **Update all** runs the check and installs available updates in one action. The [test guest](verification.md#published-feed) shows the available upgrade from 0.1.8 to 0.1.9. Its core is already up to date. [Installation and recovery](feed.md#first-run-and-updates).
 
 [![Overview with a pending app update](updates.png)](updates-mobile.png)
 
@@ -24,12 +24,13 @@ Use **Check for updates** to preview a release. **Update all** runs the check an
 | --- | --- | --- |
 | Wizard · core | [Choose a bundle](wizard.png) | [Choose a bundle](wizard-mobile.png) |
 | Wizard · connection | [Select devices](subscription.png) | [Select devices](subscription-mobile.png) |
-| Overview | [Version preview](updates.png) | [Version preview](updates-mobile.png) |
+| Overview | [Installed versions](overview.png) | [Installed versions](overview-mobile.png) |
+| Updates | [Version preview](updates.png) | [Version preview](updates-mobile.png) |
 | Lists | [Edit a domain list](routing-lists.png) | [Edit a domain list](routing-lists-mobile.png) |
 | Settings | [Traffic, service and logging](settings.png) | [Traffic, service and logging](settings-mobile.png) |
 | Subscription | [Replace a saved URL](profile.png) | [Replace a saved URL](profile-mobile.png) |
 | YAML | [Edit the demo profile](yaml.png) | [Edit the demo profile](yaml-mobile.png) |
 | Core | [Change the bundle](core.png) | [Change the bundle](core-mobile.png) |
-| Log | [Filters and refresh](log.png) | [Filters and refresh](log-mobile.png) |
+| Log | [Matched domain rule](log.png) | [Matched domain rule](log-mobile.png) |
 
 The examples use a browser viewport of 1280 or 390 pixels. The screenshots are cropped to the LuCI application area and show emulated mobile layouts. Do not share your own YAML editor or logs without removing private details.

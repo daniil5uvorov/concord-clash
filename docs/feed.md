@@ -47,7 +47,7 @@ If the installed app predates v0.1.9, open **System → Software** or **System �
 
 ### Updating from the app
 
-Open **Services → Concord Clash → Overview → Updates**. During setup, expand **App and core updates** below the wizard. Save or discard pending changes before installing. There is no scheduled installation on the router.
+Open **Services → Concord Clash → Overview → Updates**. During setup, expand **App and core updates** below the wizard. Save or discard pending changes before installing. There is no scheduled installation on the router. See the [published feed tests](verification.md#published-feed) for the results on ARM64 and x86-64.
 
 | Action | Result |
 | --- | --- |

@@ -4,6 +4,15 @@
 
 The tests use disposable QEMU guests. The project does not claim coverage of every physical router, phone or subscription provider.
 
+### Published feed
+
+Both guests used the [signed public feed](https://github.com/daniil5uvorov/concord-clash/tree/645faacee4eb5a7d2cd7a4fbb8013491b0b98582). To test the new buttons against an older installed package, we preloaded the v0.1.9 updater and UI on the v0.1.8 guests. Stock v0.1.8 users need to [upgrade the app once through LuCI's package manager](feed.md#getting-the-update-buttons).
+
+* **OpenWrt 25.12.2 ARM64 (apk).** A single click on **Update all** upgraded the app from 0.1.8-r1 to 0.1.9-r1 and the uncompressed Popular core from v0.1.1 to v0.1.3. The core restarted. Checksums of the profile, mode, build selection, dashboard secret and domain list stayed the same. HTTPS requests to `example.org` through the local proxy returned HTTP 200 before and after the upgrade. Both matched the `work` rule and used DIRECT. Repeating the update with both components current left the process running with the same PID.
+* **OpenWrt 24.10.8 x86-64 (opkg).** **Update app** replaced the architecture-specific 0.1.8-r1 IPK with the universal 0.1.9-r1 IPK. The Popular UPX core kept its PID. Checksums of the binary, profile, build selection, mode and dashboard secret stayed the same.
+
+### Staged tests
+
 | Scenario | Result |
 | --- | --- |
 | OpenWrt 24.10.8 x86-64, opkg | A browser-driven staged upgrade from the v0.1.8 architecture-specific IPK to the v0.1.9 universal IPK preserved the running PID, binary, selection, mode and profile. |
@@ -12,7 +21,7 @@ The tests use disposable QEMU guests. The project does not claim coverage of eve
 | Rejection paths | The guest rejected altered manifest data, a corrupt IPK and a corrupt APK. Shell tests exercise downgrades, wrong hashes, invalid bundle metadata, restoration of starter files and rollback after simulated startup failure. |
 | Browser | Chrome tested the English and Russian wizard and seven tabs at 320, 390, 600, 768 and 1280 px. The [gallery](screenshots.md) uses test data. |
 
-The staged tests used a disposable manifest signing key, released packages and a locally built candidate IPK. They exercised the package managers inside the VMs. The application version shown in the update preview is the installed package version before the staged upgrade.
+The staged tests used a disposable manifest signing key, released packages and a locally built candidate IPK. They exercised the package managers inside the VMs.
 
 ## Reproducing the checks
 
