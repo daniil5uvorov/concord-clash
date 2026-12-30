@@ -6,12 +6,13 @@ fail() { echo "$*" >&2; exit 1; }
 free_kb() { df -k "$base" | awk 'END {print $(NF-2)}'; }
 note() { echo "$*" > "$home/progress"; }
 status() {
-    local running=false installed=false size=0 busy=false boot=false
+    local running=false installed=false size=0 busy=false boot=false tun=false
+    [ ! -c /dev/net/tun ] || tun=true
     "$svc" enabled && boot=true
     (flock -n 8) 8>"$home/lock" || busy=true
     healthy && running=true
     if [ -x "$core" ] && check_arch "$core" 2>/dev/null; then installed=true; size=$(wc -c <"$core"); fi
-    printf '{"arch":"%s","firmware":"%s","lan":"%s","free":%s,"installed":%s,"size":%s,"running":%s,"busy":%s,"boot":%s}\n' "$arch" "$DISTRIB_ARCH" "$(lan)" "$(free_kb)" "$installed" "$size" "$running" "$busy" "$boot"
+    printf '{"arch":"%s","firmware":"%s","lan":"%s","free":%s,"installed":%s,"size":%s,"running":%s,"busy":%s,"boot":%s,"tun":%s}\n' "$arch" "$DISTRIB_ARCH" "$(lan)" "$(free_kb)" "$installed" "$size" "$running" "$busy" "$boot" "$tun"
 }
 wait_start() {
     "$svc" start || return 1
@@ -29,17 +30,81 @@ halt() {
     done
     [ ! -f "$home/ready" ] || fail "Не удалось остановить Concord"
 }
+list_archive() {
+    for f in lst/*.txt; do
+        [ -f "$f" ] && [ ! -L "$f" ] || continue
+        printf '@@list %s\n' "${f##*/}"
+        cat "$f"
+        printf '\n'
+    done
+}
+restore_lists() {
+    if [ -d lst.prev ]; then
+        rm -rf lst.next
+        if [ -d lst ]; then mv lst lst.next; fi
+        mv lst.prev lst
+        sync_lists
+        rm -rf lst.next
+    fi
+}
+stage_lists() {
+    [ "$(head -n 1 profile.tmp)" = '@@concord-lists-v1' ] || return 0
+    mkdir -p lst
+    rm -rf lst.next
+    mkdir lst.next
+    for extra in lst/* lst/.[!.]* lst/..?*; do
+        [ -e "$extra" ] || continue
+        case "$extra" in
+            lst/*.txt) [ -f "$extra" ] && [ ! -L "$extra" ] || fail "Некорректный файл списка"; continue ;;
+        esac
+        cp -a "$extra" lst.next/
+    done
+    : >profile.new
+    awk '
+        NR==1 {next}
+        yaml {print > "profile.new";next}
+        $0=="@@profile" {yaml=1;next}
+        /^@@list / {
+            if (file) close(file)
+            name=substr($0,8)
+            if (name !~ /[.]txt$/ || name ~ /[\/[:cntrl:]]/ || name ~ /^[.]/ || length(name)>244 || seen[name]++) exit 2
+            file="lst.next/" name
+            printf "%s","" >file
+            next
+        }
+        !file {exit 2}
+        {print >file}
+        END {if(!yaml)exit 2}
+    ' profile.tmp || fail "Повреждён пакет списков"
+    [ -s profile.new ] || fail "Профиль пуст"
+    mv profile.new profile.tmp
+    rm -rf lst.prev
+    mv lst lst.prev
+    trap restore_lists EXIT
+    mv lst.next lst
+    sync_lists
+}
+commit_lists() {
+    trap - EXIT
+    rm -rf lst.prev
+}
 apply() {
-    case "$1" in lan|local) ;; *) fail "Неверный режим" ;; esac
+    case "$1" in lan|local|mixed|tun) ;; *) fail "Неверный режим" ;; esac
     [ -s profile.tmp ] && [ -x "$core" ] || fail "Требуются профиль и ядро"
+    stage_lists
     if grep -Eq '^[[:space:]]*["'\'']?(external-(controller|ui)[^:]*|secret|mixed-port|tproxy-port|allow-lan)["'\'']?[[:space:]]*:' profile.tmp; then
         fail "Удалите параметры контроллера, портов и allow-lan. Их задаёт мастер."
     fi
     check_arch "$core"
-    device=$(sed -n 's/^# cc-interface: //p' profile.tmp)
-    if [ "$1" = lan ] && [ -n "$device" ]; then
-        case "$device" in lo|*[!0-9a-zA-Z_.-]*) fail "Недопустимый интерфейс" ;; esac
-        [ -d "/sys/class/net/$device" ] || fail "Интерфейс недоступен"
+    for key in interface exclude only dns; do
+        [ "$(grep -c "^# cc-$key:" profile.tmp || :)" -le 1 ] || fail "Повтор параметра cc-$key"
+    done
+    if [ "$1" = tun ] || [ "$1" = mixed ]; then
+        test -c /dev/net/tun || fail "Установите kmod-tun в настройках"
+        grep -q '^tun:' profile.tmp || fail "В профиле отсутствует раздел tun"
+    fi
+    if [ "$1" = local ] && grep -qx '# cc-dns: fake' profile.tmp; then
+        fail "Fake-IP требует перехвата LAN"
     fi
     note 'Проверяю профиль'
     render profile.tmp "$1" >"$home/candidate.yaml"
@@ -56,6 +121,7 @@ apply() {
         fi
         mv profile.tmp profile.yaml
         chmod 600 profile.yaml
+        commit_lists
         cat "$home/check"
         return
     fi
@@ -71,6 +137,7 @@ apply() {
     note "Запускаю Concord"
     if wait_start; then
         if grep -qx '# cc-autostart: off' profile.yaml; then "$svc" disable; else "$svc" enable; fi
+        commit_lists
         cat "$home/check"
         return
     fi
@@ -78,6 +145,7 @@ apply() {
     rm -f profile.yaml mode
     [ ! -s "$home/previous" ] || cp "$home/previous" profile.yaml
     [ ! -s "$home/previous.mode" ] || cp "$home/previous.mode" mode
+    restore_lists
     [ "$was" = 0 ] || "$svc" start
     fail "Запуск не удался. Проверьте журнал и занятость портов."
 }
@@ -150,6 +218,16 @@ EOF
 }
 run() {
     case "$1" in
+        install-tun)
+            note "Устанавливаю модуль kmod-tun из системного репозитория OpenWrt"
+            if command -v apk >/dev/null; then
+                apk add kmod-tun || { apk update || :; apk add kmod-tun; }
+            else
+                opkg update || :
+                opkg install kmod-tun
+            fi
+            modprobe tun || :
+            [ -c /dev/net/tun ] || fail "Модуль TUN недоступен для этой прошивки" ;;
         apply) apply "$2" ;;
         reload) apply "$2" reload ;;
         install) install_core "$2" "${3:-auto}" ;;
@@ -160,13 +238,31 @@ run() {
 }
 case "${1:-}" in
     status) status ;;
+    lists-page)
+        case "${2:-}" in ''|*[!0-9]*) exit 2 ;; esac
+        list_archive | dd iflag=fullblock bs=16384 skip="$2" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"' ;;
     profile-page)
         case "${2:-}" in ''|*[!0-9]*) exit 2 ;; esac
         [ -s profile.yaml ] || exit 0
         dd if=profile.yaml bs=16384 skip="$2" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"' ;;
+    versions)
+        if command -v apk >/dev/null; then
+            installed=$(apk list -I luci-app-concord-clash | sed -n 's/^luci-app-concord-clash-\([0-9.]*\)-r[0-9]* .*/v\1/p')
+        else
+            installed=$(opkg status luci-app-concord-clash | sed -n 's/^Version: \([0-9.]*\)-r.*/v\1/p')
+        fi
+        pinned=$(awk 'NR==1 { split($6,a,"/");print a[8] }' catalog)
+        latest=$(curl -fsS --noproxy '*' -m 5 https://api.github.com/repos/daniil5uvorov/concord-clash/releases/latest | jsonfilter -e '@.tag_name' || :)
+        echo "$latest" | grep -Eq '^v[0-9]+[.][0-9]+[.][0-9]+$' || fail "GitHub недоступен. Установлено $installed"
+        printf '["%s","%s","%s"]\n' "$installed" "$latest" "$pinned" ;;
+    identity)
+        id=$(cat /sys/class/net/eth0/address 2>/dev/null | tr -d ':' | md5sum | cut -c1-14)
+        model=$(tr -cd 'A-Za-z0-9 .()+_/-' </tmp/sysinfo/model | head -c 100)
+        printf '{"id":"%s","model":"%s","version":"%s"}\n' "$id" "${model:-OpenWrt}" "$DISTRIB_RELEASE" ;;
     interfaces) ls -1 /sys/class/net | grep -E '^[a-zA-Z0-9_.-]+$' | grep -vx lo || : ;;
     logs)
-        logread -e concord-clash | tail -20
+        logread -e concord-clash | grep -v 'dispatcher.uc:' | tail -20
+        [ ! -s "$home/error" ] || tail -c 1024 "$home/error"
         { cat "$home/traffic.old" "$home/traffic.log" 2>/dev/null || :; } | tail -150 | tail -c 35000 ;;
     clearlogs) : >"$home/traffic.log"; rm -f "$home/traffic.old" ;;
     progress)

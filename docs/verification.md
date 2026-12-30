@@ -40,3 +40,11 @@ The installer rejected an incorrect SHA-256 digest and an x86-64 ELF presented t
 Earlier integration checks used an ARM64 VM with a DIRECT profile. TCP and UDP from a separate network namespace reached their test destinations through the LAN rules. The nftables table and policy routing rule were removed after stopping the service. A local subscription fixture populated the Proxy group. The browser test reached the MetaCubeXD overview from LuCI.
 
 No physical routers or customer subscriptions were used. The tests do not cover every individual protocol, every CPU model or every package and firmware combination. These files were built locally while GitHub-hosted jobs were queued.
+
+## LuCI v0.1.5
+
+The ARM64 OpenWrt 25.12.2 test used a separate network namespace with a veth connected to the LAN bridge. In TUN, mixed and TPROXY modes the client resolved a synthetic address and completed an HTTPS request. Stopping the service removed the interception rules and preserved the original DHCP configuration. Whitelist and rule filters returned a real address for the exception domain. A UDP probe in mixed mode incremented the TUN counter and appeared in the core log.
+
+The browser test wrote 5,300 domains to a TXT file, reloaded the page, verified the final entry and deleted the list. A hot edit of the provider file changed a real client request from DIRECT to REJECT and back without changing the PID. An invalid profile left the previous files in place. On OpenWrt 24.10.8 x86-64, a v0.1.4 inline list migrated to a file on save and the LuCI button installed kmod-tun through opkg.
+
+`tests/lan.sh` is destructive to the test profile. Run it only on a disposable VM with the namespace and dependencies described in its header.

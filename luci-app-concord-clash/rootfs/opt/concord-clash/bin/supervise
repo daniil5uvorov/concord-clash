@@ -5,6 +5,7 @@ cd "$home"
 cleanup() {
     trap - EXIT INT TERM
     rm -f ready
+    if [ -n "${watchdog:-}" ]; then kill "$watchdog" 2>/dev/null || :; fi
     if [ -n "${monitor:-}" ]; then
         kill "$monitor" 2>/dev/null || :
         wait "$monitor" || :
@@ -14,10 +15,18 @@ cleanup() {
         kill "$pid" 2>/dev/null || :
         wait "$pid" || :
     fi
+    if [ -f mounts ]; then
+        while read -r dir; do
+            case "$dir" in providers|proxy_providers|ruleset) umount "$home/$dir" 2>/dev/null || : ;; esac
+        done <mounts
+        rm -f mounts
+    fi
 }
 trap cleanup EXIT
 trap 'exit 0' TERM INT
 check_arch "$core"
+: >error
+sync_lists
 mode=$(cat "$base/mode")
 render "$base/profile.yaml" "$mode" > config.new
 mv config.new config.yaml
@@ -27,6 +36,13 @@ if ! sha256sum -c ui.sha >/dev/null 2>&1 || [ ! -s ui/index.html ]; then
     tar -xzof "$base/ui.tar.gz"
     sha256sum "$base/ui.tar.gz" >ui.sha
 fi
+if grep -qx '# cc-cache: disk' "$base/profile.yaml"; then
+    for dir in providers proxy_providers ruleset; do
+        mkdir -p "$base/cache/$dir" "$home/$dir"
+        mount -o bind "$base/cache/$dir" "$home/$dir"
+        echo "$dir" >>mounts
+    done
+fi
 managed=0
 if grep -qx '# Concord Clash subscription' "$base/profile.yaml"; then
     managed=1
@@ -34,9 +50,11 @@ if grep -qx '# Concord Clash subscription' "$base/profile.yaml"; then
     provider=$(sed -n '/^  subscription: *$/,/^    url: /{ /^    url: /p; }' "$base/profile.yaml")
     if [ -n "$provider" ]; then signature=$(printf '%s' "$provider" | sha256sum)
     else signature=$(sha256sum "$base/profile.yaml"); fi
-    if [ "$signature" != "$(cat subscription.sha 2>/dev/null)" ]; then
+    signature_file=subscription.sha
+    if [ -e mounts ]; then signature_file=$base/cache/subscription.sha; fi
+    if [ "$signature" != "$(cat "$signature_file" 2>/dev/null)" ]; then
         rm -f providers/subscription.yaml
-        echo "$signature" >subscription.sha
+        echo "$signature" >"$signature_file"
     fi
 fi
 validate "$core" "$home/config.yaml"
@@ -55,7 +73,14 @@ for i in $(seq 1 25); do
                 continue
             fi
         fi
-        [ "$mode" != lan ] || "$rules" start
+        if [ "$mode" != local ]; then
+            if ! "$rules" start >error 2>&1; then
+                [ -s error ] || echo 'Проверьте интерфейсы, правила и таблицы маршрутизации' >error
+                exit 1
+            fi
+            (while sleep 15; do "$rules" repair || echo 'Concord Clash: policy route repair failed' >&2; done) &
+            watchdog=$!
+        fi
         echo "$addr" >ready
         "$base/bin/monitor" "$addr" &
         monitor=$!

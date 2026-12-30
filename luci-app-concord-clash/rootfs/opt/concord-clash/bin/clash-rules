@@ -1,49 +1,166 @@
 #!/bin/sh
-# SSClash explicit LAN mode, IPv4 TPROXY. Keep the router and private
-# destinations outside interception. Never flush another app's tables.
+# IPv4 interception for selected ingress interfaces. Router OUTPUT is scoped to fake destinations or opted-in exclude mode.
 set -eu
 cd /tmp/concord-clash || exit 0
-mark=0xcc01
-table=52201
-pref=10521
-readonly RESERVED_NETWORKS="0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.2.0/24 192.88.99.0/24 192.168.0.0/16 198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4 255.255.255.255/32"
-
+readonly RESERVED_NETWORKS="0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.0.2.0/24, 192.88.99.0/24, 192.168.0.0/16, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/3"
+dev_for() { ubus call "network.interface.$1" status 2>/dev/null | jsonfilter -e '@.l3_device'; }
+forward_rule() {
+    nft -a list chain inet fw4 forward 2>/dev/null | awk '/comment "concord-clash-tun"/ && /# handle [0-9]+$/ {print $NF}'
+}
+ensure_forward() {
+    if [ -z "$(forward_rule)" ]; then
+        nft 'insert rule inet fw4 forward meta mark 0xcc02 oifname "cc-tun" counter accept comment "concord-clash-tun"'
+    fi
+}
 stop() {
     [ -f rules.active ] || return 0
-    nft delete table ip concord_clash 2>/dev/null || true
-    ip -4 rule del pref "$pref" fwmark "$mark" lookup "$table" 2>/dev/null || true
-    ip -4 route del local default dev lo table "$table" 2>/dev/null || true
-    rm -f rules.active
+    nft delete table ip concord_clash 2>/dev/null || :
+    if [ -e use.tun ]; then
+        for handle in $(forward_rule); do
+            nft delete rule inet fw4 forward handle "$handle" 2>/dev/null || :
+        done
+        ip -4 rule del pref 10522 fwmark 0xcc02 lookup 52202 2>/dev/null || :
+        ip -4 route del default dev cc-tun table 52202 2>/dev/null || :
+    fi
+    if [ -e use.tp ]; then
+        ip -4 rule del pref 10521 fwmark 0xcc01 lookup 52201 2>/dev/null || :
+        ip -4 route del local default dev lo table 52201 2>/dev/null || :
+    fi
+    rm -f rules.active use.tp use.tun
 }
-
 case "$1" in
-  stop) stop; exit 0 ;;
-  start) stop ;;
-  *) exit 2 ;;
+    stop) stop; exit 0 ;;
+    start) stop ;;
+    repair)
+        [ -f rules.active ] || exit 0
+        if [ -f use.tun ]; then
+            ensure_forward
+            ip -4 route show table 52202 2>/dev/null | grep -q '^default dev cc-tun' || ip -4 route add default dev cc-tun table 52202
+        fi
+        if [ -f use.tp ]; then
+            ip -4 route show table 52201 2>/dev/null | grep -q '^local default' || ip -4 route add local default dev lo table 52201
+        fi
+        exit 0 ;;
+    *) exit 2 ;;
 esac
-dev=$(sed -n 's/^# cc-interface: //p' config.yaml)
-[ -n "$dev" ] || dev=$(ubus call network.interface.lan status | jsonfilter -e '@.l3_device')
-case "$dev" in ''|*[!0-9a-zA-Z_.-]*) exit 1 ;; esac
-[ "$dev" != lo ] && [ -d "/sys/class/net/$dev" ] || exit 1
-! nft list table ip concord_clash >/dev/null 2>&1 || exit 1
-if ip -4 rule | grep -q "^$pref:" || ip -4 route show table "$table" 2>/dev/null | grep -q .; then
-    echo "Policy routing table or priority in use" >&2
-    exit 1
+mode=$(cat /opt/concord-clash/mode)
+case "$mode" in lan|mixed|tun) ;; *) exit 1 ;; esac
+names=$(sed -n 's/^# cc-interface: //p' config.yaml)
+exclude=$(sed -n 's/^# cc-exclude: //p' config.yaml)
+op='!='
+if [ -n "$exclude" ]; then
+    op=''
+    names='lo,cc-tun'
+    for dev in $(echo "$exclude" | tr ',' ' '); do
+        if [ "$dev" = '@wan' ]; then
+            dev=$(dev_for wan) || exit 1
+            [ -n "$dev" ] || { echo "WAN interface unavailable"; exit 1; }
+        fi
+        names="$names,$dev"
+    done
+elif [ -z "$names" ]; then
+    names=$(dev_for lan)
 fi
+case "$names" in ''|*[!0-9a-zA-Z_.,-]*) exit 1 ;; esac
+devices=
+for dev in $(echo "$names" | tr ',' ' '); do
+    if [ -n "$op" ]; then
+        [ "$dev" != lo ] && [ "$dev" != cc-tun ] && [ -d "/sys/class/net/$dev" ] || exit 1
+    fi
+    devices="$devices${devices:+, }\"$dev\""
+done
+test -n "$devices"
+guard="iifname $op { $devices } return"
+! nft list table ip concord_clash >/dev/null 2>&1 || exit 1
+for n in 1 2; do
+    [ "$n:$mode" != 1:tun ] && [ "$n:$mode" != 2:lan ] || continue
+    if ip -4 rule | grep -q "^1052$n:" || ip -4 route show table "5220$n" 2>/dev/null | grep -q .; then
+        echo "Policy routing table or priority in use" >&2
+        exit 1
+    fi
+done
 touch rules.active
 trap stop EXIT
-ip -4 route add local default dev lo table "$table"
-ip -4 rule add pref "$pref" fwmark "$mark" lookup "$table"
+if [ "$mode" != tun ]; then
+    touch use.tp
+    ip -4 route add local default dev lo table 52201
+    ip -4 rule add pref 10521 fwmark 0xcc01 lookup 52201
+fi
+if [ "$mode" != lan ]; then
+    for i in $(seq 1 8); do [ -d /sys/class/net/cc-tun ] && break; sleep 1; done
+    test -d /sys/class/net/cc-tun
+    touch use.tun
+    ip -4 route add default dev cc-tun table 52202
+    ip -4 rule add pref 10522 fwmark 0xcc02 lookup 52202
+    ensure_forward
+fi
+tp='tproxy to 127.0.0.1:7894 meta mark set 0xcc01 accept'
+tun='meta mark set 0xcc02 accept'
+tcp="$tp"; udp="$tp"
+[ "$mode" != tun ] || tcp="$tun"
+[ "$mode" = lan ] || udp="$tun"
+dns=
+local_ips=
+local_devices=
+scope=
+if grep -qx '# cc-dns: fake' config.yaml; then
+    addr=$(ubus call network.interface.lan status | jsonfilter -e '@["ipv4-address"][0].address')
+    case "$addr" in ''|*[!0-9.]*) exit 1 ;; esac
+    netstat -ln | grep -Fq "$addr:7874 " || { echo 'DNS listener not ready'; exit 1; }
+    dns="chain dns {
+        type nat hook prerouting priority -105; policy accept;
+        $guard
+        meta l4proto { tcp, udp } th dport 53 counter dnat to $addr:7874
+    }"
+    local_ips=$(sed -n 's/^  fake-ip-range: *\([0-9.]*\/[0-9]*\) *$/\1/p' config.yaml | head -n 1)
+    case "$local_ips" in 198.18.*/*|198.19.*/*) ;; *) local_ips= ;; esac
+    ranges=$(sed -n 's/^# cc-only: //p' config.yaml)
+    if [ -n "$ranges" ]; then
+        case "$ranges" in *[!0-9.,/]*) exit 1 ;; esac
+        scope="ip daddr != { $ranges } return"
+    fi
+fi
+output=
+loopback=
+if [ -n "$local_ips" ] || [ -n "$exclude" ]; then
+    mark_tcp=0xcc01; mark_udp=0xcc01
+    [ "$mode" != tun ] || mark_tcp=0xcc02
+    [ "$mode" = lan ] || mark_udp=0xcc02
+    if [ -n "$local_ips" ]; then
+        local_devices="ip daddr != $local_ips return"
+    else
+        local_devices="meta skuid 0 return
+        oifname { $devices } return"
+    fi
+    output="chain router {
+        type route hook output priority mangle; policy accept;
+        meta mark != 0 return
+        ct direction reply return
+        fib daddr type local return
+        ip daddr { $RESERVED_NETWORKS } return
+        meta l4proto { tcp, udp } th dport { 53, 67, 68 } return
+        $local_devices
+        meta l4proto tcp counter meta mark set $mark_tcp
+        meta l4proto udp counter meta mark set $mark_udp
+    }"
+    if [ "$mode" != tun ]; then
+        loopback="iifname \"lo\" meta mark 0xcc01 meta l4proto { tcp, udp } counter tproxy to 127.0.0.1:7894 accept"
+    fi
+fi
 nft -f - <<NFT
 table ip concord_clash {
+    $output
+    $dns
     chain proxy {
         type filter hook prerouting priority mangle; policy accept;
-        iifname != "$dev" return
+        $loopback
+        $guard
         fib daddr type local return
-        ip daddr { $(echo "$RESERVED_NETWORKS" | tr ' ' ',') } return
+        ip daddr { $RESERVED_NETWORKS } return
         meta l4proto { tcp, udp } th dport { 53, 67, 68 } return
-        meta l4proto tcp counter tproxy to 127.0.0.1:7894 meta mark set $mark accept
-        meta l4proto udp counter tproxy to 127.0.0.1:7894 meta mark set $mark accept
+        $scope
+        meta l4proto tcp counter $tcp
+        meta l4proto udp counter $udp
     }
 }
 NFT

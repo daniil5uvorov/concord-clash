@@ -28,8 +28,12 @@ external-controller-cors:
 allow-lan: false
 mixed-port: 7890
 YAML
-    if [ "$2" = lan ]; then echo 'tproxy-port: 7894'; fi
-    cat "$1"
+    case "$2" in lan|mixed) echo 'tproxy-port: 7894' ;; esac
+    if grep -qx '# cc-dns: fake' "$1"; then
+        sed "/^dns: *$/,/^[^ ]/s/^  listen: .*:7874.*$/  listen: $addr:7874/" "$1"
+    else
+        cat "$1"
+    fi
 }
 validate() {
     "$1" -t -c "$2" >"$home/check" 2>&1 || { head -c 2048 "$home/check"; return 1; }
@@ -47,4 +51,17 @@ check_arch() {
         echo "Архитектура ELF не совпадает с прошивкой $DISTRIB_ARCH" >&2
         return 1
     }
+}
+
+# Concord resolves relative provider paths from the runtime directory.
+sync_lists() {
+    mkdir -p "$base/lst" "$home/lst"
+    for file in "$home"/lst/*.txt; do
+        [ ! -f "$file" ] || [ -f "$base/lst/${file##*/}" ] || rm -f "$file"
+    done
+    for file in "$base"/lst/*.txt; do
+        [ -f "$file" ] && [ ! -L "$file" ] || continue
+        cp "$file" "$home/lst/${file##*/}.new"
+        mv -f "$home/lst/${file##*/}.new" "$home/lst/${file##*/}"
+    done
 }
