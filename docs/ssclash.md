@@ -1,6 +1,6 @@
 # Porting SSClash 4.7.1 to Concord
 
-The source baseline is [4ee3075](https://github.com/zerolabnet/SSClash/tree/4ee3075). The supported platform is OpenWrt 24.10 or 25.12 with fw4. This table describes v0.1.5.
+The source baseline is [4ee3075](https://github.com/zerolabnet/SSClash/tree/4ee3075). The supported platform is OpenWrt 24.10 or 25.12 with fw4. This table describes v0.1.6.
 
 | Area | Concord Clash implementation |
 | --- | --- |
@@ -12,7 +12,7 @@ The source baseline is [4ee3075](https://github.com/zerolabnet/SSClash/tree/4ee3
 | Fake-IP | LAN interception, custom range and resolvers, blacklist, whitelist or rule mode, optional capture limited to fake addresses and extra IPv4 networks. No persistent dnsmasq edits. |
 | IP exceptions | The extra file is `lst/fakeip-whitelist-ipcidr.txt`. Local non-DIRECT IP lists can join the capture set on save. Source and destination rules can also be expressed directly in YAML. In restricted capture mode, real destinations outside the set bypass the engine. |
 | Providers | Browser-editable interval, optional device headers, RAM by default or persistent standard cache folders. Provider downloads and node selection are handled by Concord. |
-| Logs | Controller traffic stream with filters and bounded rotation in RAM. Recording can be disabled independently of screen refresh. Service diagnostics are separate. |
+| Logs | Controller traffic stream with filters and bounded rotation in RAM. Turning off recording sets `log-level: silent` and stops the collector. It preserves earlier entries. Service diagnostics are separate. |
 | Updating | The core picker uses the signed package's pinned catalog. GitHub builds and publishes the three bundles. The app release check is on demand. |
 
 ## Differences and limits

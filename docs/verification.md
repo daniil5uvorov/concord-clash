@@ -52,3 +52,7 @@ The browser test wrote 5,300 domains to a TXT file, reloaded the page, verified 
 ## LuCI v0.1.6
 
 During the v0.1.5 upgrade test, an active v0.1.4 LAN service left its TPROXY route behind when stopped by the new scripts. The newer scripts expected a per-transport ownership marker. Version 0.1.6 also recognizes the legacy active marker. The regression test in `tests/upgrade.sh` exercises legacy cleanup, TUN-only cleanup and a repeated stop. Prefer v0.1.6 or later for live upgrades.
+
+The signed feed upgrade from v0.1.4 to v0.1.6-r1 ran on OpenWrt 25.12.2 ARM64 with TPROXY active. The stored profile, core binary, mode, build identifier and controller secret retained their SHA-256 checksums. The service restarted with its previous subscription fixture and boot setting.
+
+In LuCI, the test edited the old inline domain list, selected TUN, enabled Fake-IP and disabled traffic recording. After applying, the profile referenced `./lst/cc-domains.txt` and the running configuration used `log-level: silent`. The client received `198.18.0.4` for the test domain and completed an HTTPS request. The traffic collector pipe was absent and the log still contained the same nine lines after another request.
