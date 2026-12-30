@@ -93,6 +93,7 @@ jobs:
             --title "Concord Clash $GITHUB_REF_NAME" \
             --notes "Manage domain and IP lists, routing, subscription settings and live logs in LuCI. [Install from the signed feed](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/feed.md). The universal package selects a core for your firmware and supports automatic or manual UPX selection. Architecture-specific packages include Popular UPX. Standalone APKs are unsigned. [Core releases](https://github.com/daniil5uvorov/concord-openwrt/releases)." dist/*
       - name: Request signing on the protected main branch
+        if: github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run feed.yml -R "$GITHUB_REPOSITORY" --ref main
