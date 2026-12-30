@@ -2,6 +2,8 @@
 
 This is a third-party feed. It adds a trusted signing key to the router. That key is trusted system-wide, including for packages outside Concord Clash. Only enable the feed if you trust the publisher. The feed currently serves one universal package, `luci-app-concord-clash`. It includes MetaCubeXD and downloads the selected core during setup.
 
+For a single command that sets up the feed and installs the app, see [Quick install](../README.md#quick-install-over-ssh).
+
 ## OpenWrt 24.10 (opkg)
 
 1. Open **System → Software** in LuCI.
@@ -45,7 +47,7 @@ For future application versions, refresh **Update lists** and check **Updates** 
 
 Removing the feed stops updates from this source. It leaves the installed app and its configuration in place.
 
-- **24.10** — remove `concord-clash-feed` in LuCI and update the package lists.
+- **24.10** — remove `concord-clash-feed` in LuCI and update the package lists. If you used the quick installer instead, run `rm -f /etc/opkg/concord-clash.conf /etc/opkg/keys/b3d5cbd109383d7e` and then `opkg update`.
 - **25.12** — remove only the two files added above and refresh the index.
 
 ```sh

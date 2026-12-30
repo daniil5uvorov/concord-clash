@@ -93,11 +93,21 @@ KEY
     put_file "$tmp/feed" "$list"
     case "$DISTRIB_RELEASE" in
         24.*)
-            opkg update
+            if ! opkg update; then
+                # A failure in an unrelated feed must not mask a valid update.
+                index=/var/opkg-lists/concord_clash
+                gzip -dc "$index" | usign -V -p "$key" -m - -x "$index.sig" ||
+                    fail 'Could not verify the Concord Clash index. Check network access and try again.'
+                echo 'Some package lists failed to refresh. Using the verified Concord Clash index.' >&2
+            fi
             opkg install luci-app-concord-clash
             ;;
         25.*)
-            apk update
+            if ! apk update; then
+                apk search -x luci-app-concord-clash | grep -q '^luci-app-concord-clash-' ||
+                    fail 'Concord Clash is missing from the package index. Check network access and try again.'
+                echo 'Some package lists failed to refresh. Using available signed indexes.' >&2
+            fi
             apk add luci-app-concord-clash
             ;;
     esac
