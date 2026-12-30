@@ -1,6 +1,18 @@
 # Verification
 
+## LuCI v0.2.1
+
+In a browser test on OpenWrt 25.12.2, we dropped the HTTP response after each of four operations reached the router. These were SSH key preparation, deployment, fetching the generated credentials and applying the profile. LuCI recovered the matching job and repeated only the read. The browser issued one deployment. The connection test reached example.org through Hysteria 2. The VPS kept one port redirect and removed the temporary SSH authorization. The router cleared the temporary result after applying the profile.
+
 ## LuCI v0.2.0
+
+### Signed install and updates
+
+The [signed feed](https://github.com/daniil5uvorov/concord-clash/tree/e7ab73e934acfd672b55cd139b625ad4bcf891dd) installed the universal IPK on an x86-64 OpenWrt 24.10.8 guest without an existing app, feed key or profile. The wizard selected Popular without UPX with 65 MiB available. Both setup screens passed English and Russian layout checks from 320 to 1280 pixels.
+
+On two other guests, **Update app** on 24.10.8 (opkg) and **Update all** on ARM64 25.12.2 (apk) upgraded v0.1.9 to v0.2.0. Checksums of the profile, mode, core, bundle selection and dashboard secret matched before and after. The running ARM64 core kept its PID and returned HTTP 200 through Hysteria 2 after the upgrade. The stopped x86-64 service remained stopped.
+
+### VPS and LAN tests
 
 A disposable OpenWrt 25.12.2 ARM64 guest connected over SSH to two separate Linux guests using a forwarded IPv4 address. On Debian 12 ARM64, each Full listener returned HTTP 200 from `https://example.org/` through the local proxy. Logs recorded VLESS with REALITY and XHTTP, Hysteria 2, AnyTLS, Shadowsocks, TUIC, Mieru, Trojan, VMess and Snell individually. The generated sslip.io name resolved to the connection IP and matched the server certificate. The test used the local AnyTLS listener for the REALITY handshake.
 

@@ -48,16 +48,30 @@ server_prepare() {
     ssh-keygen -q -N '' -t ed25519 -C "cc-$token" -f "$sd/key" || fail CC_TOOLS
     pub=$(cat "$sd/key.pub")
     printf '{"token":"%s","fingerprint":"%s","pub":"%s"}\n' "$token" "$fingerprint" "$pub"
-    (sleep 900
-        if [ "$(cat "$sd/id" 2>/dev/null)" = "$token" ]; then
-            rm -rf "$sd"
-            rm -f "$home/server-input"
-        fi
+    # Keep one cleanup timer even if the user checks several SSH hosts.
+    awk '{print int($1)+900}' /proc/uptime >"$sd/expires"
+    (
+        exec 7>"$home/server-cleanup"
+        flock -n 7 || exit 0
+        while :; do
+            exec 8>"$home/lock"
+            flock 8
+            [ -s "$sd/expires" ] || exit 0
+            remaining=$(awk -v end="$(cat "$sd/expires")" '{print end-int($1)}' /proc/uptime)
+            if [ "$remaining" -le 0 ]; then
+                rm -rf "$sd"
+                rm -f "$home/server-input"
+                exit 0
+            fi
+            exec 8>&-
+            sleep "$remaining"
+        done
     ) 9>&- </dev/null >/dev/null 2>&1 &
 }
 server_deploy() {
     local token="$1" auth="$2" domain="$3" bundle="$4" sport host catfile rc
     [ -f "$sd/id" ] && [ "$(cat "$sd/id")" = "$token" ] || fail CC_EXPIRED
+    [ ! -s "$sd/done" ] || fail CC_EXPIRED
     local user command
     user=$(cat "$sd/user")
     command='python3 -'

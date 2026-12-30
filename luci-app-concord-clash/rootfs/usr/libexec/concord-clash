@@ -235,7 +235,10 @@ run() {
             esac ;;
         server-apply)
             [ "$(awk 'NR==1 {print $1}' build)" = "$3" ] || fail CC_BUNDLE
-            apply "$2" server ;;
+            apply "$2" server
+            if [ -n "${4:-}" ] && [ "$(cat "$home/server/id" 2>/dev/null)" = "$4" ]; then
+                rm -f "$home/server/done"
+            fi ;;
         server-restore)
             [ -s "$home/before-server.yaml" ] && [ -s "$home/before-server.mode" ] || fail CC_EXPIRED
             cp "$home/before-server.yaml" profile.tmp
@@ -272,9 +275,12 @@ case "${1:-}" in
         [ ! -s "$home/before-server.yaml" ] || backup=true
         printf '{"tools":%s,"backup":%s}\n' "$tools" "$backup" ;;
     server-result)
+        # The browser can lose either HTTP reply. A read is safe to retry
+        # until the profile is applied, the session expires or a new one begins.
+        exec 8>"$home/lock"
+        if ! flock -n 8; then echo busy; exit 0; fi
         [ -s "$home/server/done" ] && [ "$(cat "$home/server/id")" = "$2" ] || fail CC_EXPIRED
-        cat "$home/server/done"
-        rm -f "$home/server/done" ;;
+        cat "$home/server/done" ;;
     status) status ;;
     local-versions) . "$base/bin/updates"; local_versions ;;
     catalog) . "$base/bin/updates"; cat "$(effective_catalog)" ;;
@@ -306,6 +312,10 @@ case "${1:-}" in
         { cat "$home/traffic.old" "$home/traffic.log" 2>/dev/null || :; } | tail -150 | tail -c 35000 ;;
     clearlogs) : >"$home/traffic.log"; rm -f "$home/traffic.old" ;;
     progress)
+        if [ -n "${2:-}" ] && [ "$(cat "$home/job" 2>/dev/null)" != "$2" ]; then
+            echo stale
+            exit 0
+        fi
         if [ -e "$home/result" ]; then
             cat "$home/result"
         elif (flock -n 8) 8>"$home/lock"; then
@@ -320,7 +330,15 @@ case "${1:-}" in
         flock -n 9 || fail "Операция уже выполняется"
         if [ "$1" = launch ]; then
             shift
-            rm -f "$home/result"
+            job=
+            if [ "${1:-}" = --job ]; then
+                job=$2
+                case "$job" in ''|*[!0-9a-f]*) exit 2 ;; esac
+                [ "${#job}" = 32 ] || exit 2
+                shift 2
+            fi
+            rm -f "$home/job" "$home/result"
+            echo "$job" >"$home/job"
             note "Подготовка"
             (
                 set +e

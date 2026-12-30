@@ -24,7 +24,7 @@ After **Install server**, open the generated ports at your hosting provider. Sel
 
 ## Overview and updates
 
-Use **Check for updates** to preview a release. **Update all** runs the check and installs available updates in one action. The [test guest](verification.md#published-feed) shows the available upgrade from 0.1.8 to 0.1.9. Its core is already up to date. [Installation and recovery](feed.md#first-run-and-updates).
+Use **Check for updates** to preview a release. **Update all** runs the check and installs available updates in one action. The [test guest](verification.md#signed-install-and-updates) shows the available upgrade from 0.1.9 to 0.2.0. Its core is already up to date. [Installation and recovery](feed.md#first-run-and-updates).
 
 [![Overview with a pending app update](updates.png)](updates-mobile.png)
 
@@ -35,6 +35,7 @@ Use **Check for updates** to preview a release. **Update all** runs the check an
 | Wizard · core | [Choose a bundle](wizard.png) | [Choose a bundle](wizard-mobile.png) |
 | Wizard · connection | [Select devices](subscription.png) | [Select devices](subscription-mobile.png) |
 | VPS setup | [IP and TLS name](server.png) | [IP and TLS name](server-mobile.png) |
+| VPS ports | [Connect](ports.png) | [Connect](ports-mobile.png) |
 | Overview | [Installed versions](overview.png) | [Installed versions](overview-mobile.png) |
 | Updates | [Version preview](updates.png) | [Version preview](updates-mobile.png) |
 | Lists | [Edit a domain list](routing-lists.png) | [Edit a domain list](routing-lists-mobile.png) |

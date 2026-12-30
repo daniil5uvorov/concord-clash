@@ -496,17 +496,27 @@ return view.extend({
             notify(tr('Working…','Выполняю…'));
             root.inert = true;
             try {
-                if (args.length) await call('launch', ...args);
+                // A missing launch response is ambiguous. Poll only our job and
+                // never replay an operation that might already be running.
+                let launchError;
+                const job=args.length?Array.from(crypto.getRandomValues(new Uint8Array(16)),
+                    byte=>byte.toString(16).padStart(2,'0')).join(''):'';
+                if (job) {
+                    try { await call('launch','--job',job,...args); }
+                    catch (e) { launchError=e; }
+                }
                 let retries=0;
                 for (;;) {
                     await new Promise(done => setTimeout(done, 1200));
                     let reply;
-                    try { reply=await call('progress'); retries=0; }
+                    try { reply=job?await call('progress',job):await call('progress'); retries=0; }
                     catch (e) {
                         if (++retries>3) throw e;
                         notify(tr('Reconnecting to LuCI…','Восстанавливаю связь с LuCI…')); continue;
                     }
                     const [code,...lines]=reply.split('\n');
+                    if (code==='stale') throw launchError||new Error(tr('Another operation started. Refresh LuCI.',
+                        'Началась другая операция. Обновите LuCI.'));
                     const detail = serviceText(lines.join('\n'));
                     if (code === 'busy') {
                         const stage={
@@ -1059,16 +1069,16 @@ return view.extend({
         async function openServer() {
             if (dirty) throw new Error(tr('Save or discard your draft first.','Сначала сохраните или отмените изменения.'));
             const version=++pageVersion;
-            if (!window.CCServer) await loadScript('/luci-static/resources/view/concord-clash/server.js');
+            if (!window.CCServer) await loadScript('/luci-static/resources/view/concord-clash/server.js?v=2');
             if (version!==pageVersion) return;
             const from=tab==='server'?(profile?'home':'subscription'):tab;
             tab='server';
             flush=()=>{};
-            const apply=async (text,scope)=>{
+            const apply=async (text,scope,token)=>{
                 if (await readProfile()!==profile) throw new Error(tr('Profile changed. Reload the page.','Профиль изменился. Обновите страницу.'));
                 if (scope!=='local' && !window.confirm(tr('Apply to Wi-Fi and wired devices?','Применить для Wi-Fi и LAN?'))) return;
                 await writeProfile(text);
-                await action('server-apply',scope,active);
+                await action('server-apply',scope,active,token);
             };
             await window.CCServer({E,tr,call,action,show:(...args)=>{if(version===pageVersion) show(...args);},field,row,para,more,select,toggle,button,active,profile,mode,apply,
                 reopen:openServer,writeSecret:text=>fs.write('/tmp/concord-clash/server-input',text,384),

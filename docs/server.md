@@ -48,6 +48,8 @@ The service creates its redirect at startup and removes it on stop. If a firewal
 
 The installer checks the OS, ports, space, DNS and the SHA-256 digest of the server binary from the router's catalog. It runs Concord as a dedicated systemd dynamic user. The server stores its configuration and credentials under `/opt/concord-clash-server`. The unit is `concord-clash-server.service`. To inspect it, run `sudo systemctl status concord-clash-server`. Avoid publishing the configuration or logs.
 
+If LuCI loses an operation reply, v0.2.1 checks the same job and retries reading its result without submitting the SSH installation again. Wait for a result before closing the page. A new SSH check invalidates the previous session.
+
 A failed router startup or connection check restores the preceding profile. A successful replacement resets rules and network settings. **Restore previous profile** is available until the router reboots. Keep a separate backup for longer retention. The server can remain running even if the router fails to connect. Retry with the same bundle and TLS name to recover access. The service keeps its original ports and credentials. The wizard refuses to overwrite a different installation.
 
 LuCI updates apply to the router only. Manage server updates separately. Plan certificate replacement before the 825-day certificate lifetime ends and update client pins when rotating certificates. Stopping the router does not stop the VPS service. To stop it explicitly on the VPS, run `sudo systemctl disable --now concord-clash-server.service`.

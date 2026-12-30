@@ -44,6 +44,28 @@ function serverProfile(nodes, selected) {
         '    proxies: '+JSON.stringify([selected,...names.filter(n=>n!==selected)]),'rules:','  - MATCH,Proxy',''].join('\n');
 }
 
+// A timeout can mean the router started the SSH job but its reply never
+// reached the browser. Only repeat the session-bound read, never the SSH job.
+async function deployServer(action,call,token,auth,domain,bundle) {
+    let failure, retries=0;
+    try { await action('server-deploy',token,auth,domain,bundle); }
+    catch (e) { failure=e; }
+    for (let i=0;i<150;i++) {
+        let reply;
+        try {
+            reply=await call('server-result',token);
+            retries=0;
+        } catch (e) {
+            if (e.message==='CC_EXPIRED'||++retries>3) throw failure||e;
+        }
+        if (reply && reply!=='busy') {
+            try { return JSON.parse(reply); } catch (_) { throw new Error('CC_SERVER'); }
+        }
+        await new Promise(resolve=>setTimeout(resolve,1000));
+    }
+    throw failure||new Error('CC_EXPIRED');
+}
+
 window.CCServer=async function({E,tr,call,action,show,field,row,para,more,select,toggle,button,active,profile,mode,reopen,writeSecret,apply,back}) {
     const count=serverCount(active);
     if (!count) throw new Error(tr('Install a managed core first.','Сначала установите ядро из каталога.'));
@@ -136,20 +158,21 @@ window.CCServer=async function({E,tr,call,action,show,field,row,para,more,select
                 await writeSecret(JSON.stringify({token,value}));
                 key.value=secret.value='';
             }
+            let receipt;
             try {
-                await action('server-deploy',token,auth,d,active);
+                receipt=await deployServer(action,call,token,auth,d,active);
             } catch (e) {
                 reset();
                 throw e;
             }
-            const nodes=serverNodes(active,h,d,JSON.parse(await call('server-result',token)));
+            const nodes=serverNodes(active,h,d,receipt);
             const transport=['TCP','UDP','TCP','TCP/UDP','UDP','TCP','TCP','TCP','TCP'];
             ports.replaceChildren(...nodes.map((node,i)=>E('div',{},[
                 E('span',{},serverNames[i]),E('code',{},(node.ports||node.port)+' '+transport[i])])));
             const connect=button(tr('Connect','Подключить'),run(async()=>{
                 if (profile&&!window.confirm(tr('Replace the current profile, rules and network settings? You can restore them until reboot.',
                     'Заменить текущий профиль с правилами и сетевыми параметрами? До перезагрузки его можно вернуть.'))) return;
-                await apply(serverProfile(nodes,nodes[primary].name),capture);
+                await apply(serverProfile(nodes,nodes[primary].name),capture,token);
             }),true);
             show(tr('Connect to your VPS','Подключиться к VPS'),para(h+' · '+d),
                 para(tr('Server ready. Allow these ports in the provider firewall and on the VPS. For Hysteria 2 allow the full UDP range at the provider and its first port on the VPS after redirection. Then click Connect.',

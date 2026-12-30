@@ -187,3 +187,28 @@ assert.equal(english.profileModel(customNames).fallback,'Москва');
         ['1111',2222,3333],[1234],null]) assert.throws(()=>nodes('popular',{ports}));
     assert.throws(()=>nodes('full',{fingerprint:'invalid'}));
 }
+
+(async function lostDeploymentResponses() {
+    const source=fs.readFileSync('luci-app-concord-clash/rootfs/www/luci-static/resources/view/concord-clash/server.js','utf8');
+    const deploy=Function('setTimeout',source.split('window.CCServer')[0].split('(() => {')[1]+
+        ';return deployServer')(fn=>fn());
+    let launches=0, reads=0;
+    const action=async(name,token)=>{
+        assert.equal(name,'server-deploy');
+        assert.equal(token,'session');
+        launches++;
+        throw Error('XHR request timed out');
+    };
+    const call=async(name,token)=>{
+        assert.equal(name,'server-result');
+        assert.equal(token,'session');
+        reads++;
+        if(reads===1) return 'busy';
+        if(reads===2) throw Error('XHR request timed out');
+        return '{"received":true}';
+    };
+    assert.deepEqual(await deploy(action,call,'session'),{received:true});
+    assert.equal(launches,1);
+    assert.equal(reads,3);
+    await assert.rejects(deploy(async()=>{throw Error('CC_AUTH');},async()=>{throw Error('CC_EXPIRED');},'expired'),/CC_AUTH/);
+})().catch(err=>{console.error(err);process.exitCode=1;});

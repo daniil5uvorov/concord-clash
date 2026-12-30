@@ -22,11 +22,11 @@ Open **Services → Concord Clash** in LuCI. Follow the [setup wizard](#setup-wi
 
 The wizard detects the router architecture and available storage. Choose the [bundle](#choose-a-core) that supports your subscription. The wizard downloads a prebuilt core. Packages with a bundled core skip this step.
 
-![LuCI wizard showing Popular, Extended and Full with sizes for an ARM64 router](docs/wizard.png)
+![LuCI wizard showing Popular, Extended and Full with sizes for an x86-64 router](docs/wizard.png)
 
-### 2. Connect a subscription
+### 2. Connect a subscription or set up a server
 
-Paste your HTTPS Clash subscription link. Choose **Wi-Fi and wired devices** to route IPv4 traffic from connected devices, or leave **Router only** selected for a local proxy. Click **Check and start**.
+For a VPS, select **Set up your VPS** and follow [the server guide](docs/server.md). For a subscription, paste your HTTPS Clash link. Choose **Wi-Fi and wired devices** to route IPv4 traffic from connected devices, or leave **Router only** selected for a local proxy. Click **Check and start**.
 
 ![LuCI wizard with the subscription field, device options and Check and start button](docs/subscription.png)
 

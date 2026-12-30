@@ -52,6 +52,7 @@ const assert=require('node:assert/strict');
                 await root.waitFor();
             } else if (state==='setup') {
                 await panel.locator('input[type=password]').fill('invalid');
+                assert(await button(t('Set up your VPS','Настроить свой VPS')).isVisible());
                 await button(t('Check and start','Проверить и запустить')).click();
                 await root.locator('.cc-error').waitFor();
                 assert((await root.locator('.cc-error').innerText()).includes('HTTPS'));
@@ -85,6 +86,7 @@ const assert=require('node:assert/strict');
                 }
                 for (const id of ['home','settings','subscription','yaml','kernel','logs','lists']) {
                     await root.locator('[data-page='+id+']').click();
+                    await root.locator('.cc-panel[data-tab='+id+']').waitFor();
                     if (id==='home') {
                         await panel.locator('.cc-update-item').first().waitFor();
                         assert.equal(await panel.locator('.cc-update-item').count(),2);
