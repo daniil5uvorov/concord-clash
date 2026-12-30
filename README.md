@@ -1,6 +1,6 @@
 # Concord Clash
 
-Set up the [Concord](https://github.com/concord-net/concord/tree/75f4014f32e149732979cf167485820199263400) proxy core from LuCI on OpenWrt. This fork of [SSClash 4.7.1](https://github.com/zerolabnet/SSClash/tree/4ee3075) includes a first-run wizard and a local MetaCubeXD dashboard. Configure it in a browser on your phone or computer.
+Set up the [Concord](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105) proxy core from LuCI on OpenWrt. This fork of [SSClash 4.7.1](https://github.com/zerolabnet/SSClash/tree/4ee3075) includes a first-run wizard and a local MetaCubeXD dashboard. Configure it in a browser on your phone or computer.
 
 **[Download Concord Clash](https://github.com/daniil5uvorov/concord-clash/releases/latest)** · [Standalone cores](https://github.com/daniil5uvorov/concord-openwrt/releases/latest) · [Test results](docs/verification.md)
 

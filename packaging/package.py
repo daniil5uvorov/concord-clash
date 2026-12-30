@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 
 NAME = "luci-app-concord-clash"
-VERSION = os.environ.get("PACKAGE_VERSION", "0.1.2") + "-r1"
+VERSION = os.environ.get("PACKAGE_VERSION", "0.1.3") + "-r1"
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-r1", VERSION):
     raise ValueError("expected X.Y.Z")
 DEPENDS = "luci-base rpcd-mod-file curl ca-bundle ip-full kmod-nft-tproxy jsonfilter"
