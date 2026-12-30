@@ -1,0 +1,164 @@
+# Sourced by the locked LuCI helper. Never accept a repository, version, path
+# or command from the browser. The app and core have independent versions.
+feed=https://raw.githubusercontent.com/daniil5uvorov/concord-clash/feed
+package=luci-app-concord-clash
+
+newer() {
+    awk -v a="$1" -v b="$2" 'BEGIN {
+        sub(/^v/,"",a); sub(/^v/,"",b)
+        split(a,x,/[.r-]/); split(b,y,/[.r-]/)
+        for(i=1;i<=5;i++) if(x[i]+0!=y[i]+0) exit !(x[i]+0>y[i]+0)
+        exit 1
+    }'
+}
+installed_app() {
+    if command -v apk >/dev/null; then
+        apk --repositories-file /dev/null list -I "$package" | sed -n 's/^luci-app-concord-clash-\([0-9.]*-r[0-9]*\) .*/\1/p'
+    else
+        opkg status "$package" | sed -n 's/^Version: //p'
+    fi
+}
+catalog_tag() {
+    awk 'NR==1 { split($6,a,"/");print a[8] }' "$1"
+}
+effective_catalog() {
+    if [ -f "$base/catalog.updated" ] && newer "$(catalog_tag "$base/catalog.updated")" "$(catalog_tag "$base/catalog")"; then
+        echo "$base/catalog.updated"
+    else
+        echo "$base/catalog"
+    fi
+}
+core_tag() {
+    [ -s "$core" ] || return 0
+    local hash tag
+    hash=$(sha256sum "$core" | cut -d' ' -f1)
+    tag=$(awk -v h="$hash" '$5==h { split($6,a,"/");print a[8];exit }' "$(effective_catalog)")
+    if [ -z "$tag" ] && [ -f "$base/core.version" ]; then
+        tag=$(awk -v h="$hash" '$2==h {print $1;exit}' "$base/core.version")
+    fi
+    if echo "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then echo "$tag"; fi
+}
+local_versions() {
+    current_app=$(installed_app)
+    echo "$current_app" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' || fail 'Cannot identify the installed package.'
+    current_core=$(core_tag)
+    printf '["%s","%s"]\n' "$current_app" "$current_core"
+}
+inspect_updates() {
+    local row
+    incoming=$1
+    next_app=$2
+    local_versions >/dev/null
+    next_core=$(catalog_tag "$incoming")
+    echo "$next_core" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || fail 'Invalid update metadata.'
+    if newer "$current_app" "$next_app" || newer "$(catalog_tag "$(effective_catalog)")" "$next_core" ||
+        { [ -n "$current_core" ] && newer "$current_core" "$next_core"; }; then
+        fail 'The feed is older than this installation. Try again later.'
+    fi
+    core_change=false
+    if [ -f "$core" ]; then
+        selection=$(cat "$base/build" 2>/dev/null || :)
+        case "$selection" in
+            'popular raw'|'popular upx'|'extended raw'|'extended upx'|'full raw'|'full upx') ;;
+            *) fail 'Choose a managed bundle in Core first.' ;;
+        esac
+        bundle=${selection% *}
+        format=${selection#* }
+        row=$(awk -v n="/concord-$arch-$bundle-$format" '$1!="" && substr($6,length($6)-length(n)+1)==n {print $5;exit}' "$incoming")
+        echo "$row" | grep -Eq '^[0-9a-f]{64}$' || fail 'No matching core in the signed catalog.'
+        if [ "$(sha256sum "$core" | cut -d' ' -f1)" != "$row" ]; then core_change=true; fi
+    fi
+}
+download_update() {
+    curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 100 \
+        --retry 1 --max-filesize "$3" -o "$2" "$feed/$1" || fail 'Could not download the update. Check internet access and try again.'
+}
+verify_updates() {
+    usign -V -p "$base/keys/opkg.pub" -m "$work/updates" -x "$work/updates.sig" >/dev/null 2>&1 ||
+        fail 'The update signature is invalid. No updates were installed.'
+    read -r magic next_app ipk_sha extra <"$work/updates"
+    [ "$magic" = concord-clash-updates-v1 ] && [ -z "$extra" ] &&
+        echo "$next_app" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-r[0-9]+$' &&
+        echo "$ipk_sha" | grep -Eq '^[0-9a-f]{64}$' || fail 'Invalid update metadata.'
+    tail -n +2 "$work/updates" >"$work/catalog"
+}
+preserve_core() {
+    # Old starter packages own both files. Switching to a universal package
+    # can remove them even if the user has since selected a different build.
+    [ -f "$core" ] || return 0
+    [ ! -e "$core.keep" ] || fail 'A previous core backup needs attention.'
+    cp "$base/build" "$base/build.keep"
+    ln "$core" "$core.keep" || fail 'Cannot preserve the installed core.'
+    if [ -n "$current_core" ]; then
+        echo "$current_core $(sha256sum "$core" | cut -d' ' -f1)" >"$base/core.version"
+    fi
+}
+restore_core() {
+    [ -f "$core.keep" ] || return 0
+    if [ "$core" -ef "$core.keep" ]; then rm -f "$core.keep"; else mv -f "$core.keep" "$core"; fi
+    mv -f "$base/build.keep" "$base/build"
+}
+update_app() {
+    local file rc=0
+    note 'Downloading the signed application package'
+    if command -v apk >/dev/null; then
+        file=$package-$next_app.apk
+        mkdir "$work/trust"
+        cp "$base/keys/apk.pem" "$work/trust/concord-clash.pem"
+        download_update apk/packages.adb "$work/packages.adb" 524288
+        download_update "apk/$file" "$work/$file" 16777216
+        apk --keys-dir "$work/trust" verify "$work/packages.adb" "$work/$file" >/dev/null ||
+            fail 'The APK signature is invalid.'
+        set -- apk --no-cache --repositories-file /dev/null --keys-dir "$work/trust" -X "$work/packages.adb" upgrade "$package"
+    else
+        file=${package}_${next_app}_all.ipk
+        download_update "opkg/$file" "$work/$file" 16777216
+        [ "$(sha256sum "$work/$file" | cut -d' ' -f1)" = "$ipk_sha" ] || fail 'IPK checksum mismatch.'
+        set -- opkg install "$work/$file"
+    fi
+    note 'Updating the LuCI application'
+    preserve_core
+    "$@" >"$work/packages.log" 2>&1 || rc=$?
+    restore_core
+    if [ "$rc" != 0 ] || [ "$(installed_app)" != "$next_app" ]; then
+        echo 'The package manager did not install the requested version.' >&2
+        tail -c 1000 "$work/packages.log" >&2
+        exit 1
+    fi
+}
+perform_update() (
+    work=$(mktemp -d "$home/update.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    note 'Checking the signed update feed'
+    download_update opkg/updates "$work/updates" 65536
+    download_update opkg/updates.sig "$work/updates.sig" 4096
+    verify_updates
+    inspect_updates "$work/catalog" "$next_app"
+    if [ "$1" = update-check ]; then
+        printf '["%s","%s","%s","%s",%s]\n' "$current_app" "$current_core" "$next_app" "$next_core" "$core_change"
+        return
+    fi
+    app_done=false
+    core_done=false
+    if [ "$1" != update-core ] && newer "$next_app" "$current_app"; then
+        update_app
+        app_done=true
+    fi
+    if [ "$1" != update-app ] && [ "$core_change" = true ]; then
+        # Run in a subshell so the installer's cleanup trap does not replace ours.
+        set +e
+        ( set -e; install_core "$bundle" "$format" "$incoming" ) >"$work/core.log" 2>&1
+        rc=$?
+        set -e
+        if [ "$rc" != 0 ]; then
+            [ "$app_done" != true ] || echo 'The app was updated. The core update failed.' >&2
+            tail -c 1600 "$work/core.log" >&2
+            exit 1
+        fi
+        core_done=true
+        if newer "$next_core" "$(catalog_tag "$base/catalog")"; then
+            cp "$incoming" "$base/catalog.next" && mv "$base/catalog.next" "$base/catalog.updated"
+        fi
+    fi
+    printf '{"app":%s,"core":%s}\n' "$app_done" "$core_done"
+)

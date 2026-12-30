@@ -10,10 +10,10 @@ import tarfile
 import tempfile
 
 NAME = "luci-app-concord-clash"
-VERSION = os.environ.get("PACKAGE_VERSION", "0.1.8") + "-r1"
+VERSION = os.environ.get("PACKAGE_VERSION", "0.1.9") + "-r1"
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-r1", VERSION):
     raise ValueError("expected X.Y.Z")
-DEPENDS = "luci-base rpcd-mod-file curl ca-bundle ip-full kmod-nft-tproxy jsonfilter"
+DEPENDS = "luci-base rpcd-mod-file curl ca-bundle ip-full kmod-nft-tproxy jsonfilter usign"
 STARTER = "anytls,hysteria2,naive,vless,wireguard"
 TARGETS = {
     "aarch64": ["aarch64_generic", "aarch64_cortex-a53", "aarch64_cortex-a72", "aarch64_cortex-a76"],

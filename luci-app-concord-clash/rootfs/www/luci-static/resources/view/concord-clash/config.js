@@ -366,8 +366,26 @@ const serviceMessages=new Map([
     ['Подготовка','Preparing'],
     ['LAN IPv4 недоступен','No LAN IPv4 address available']
 ]);
+const updateMessages=new Map([
+    ['Checking the signed update feed','Проверяю подписанный источник обновлений…'],
+    ['Downloading the signed application package','Загружаю подписанный пакет приложения…'],
+    ['Updating the LuCI application','Обновляю приложение LuCI…'],
+    ['Cannot identify the installed package.','Не удалось определить версию приложения.'],
+    ['Invalid update metadata.','Некорректные данные обновления.'],
+    ['The feed is older than this installation. Try again later.','В источнике более старая версия. Повторите проверку позже.'],
+    ['Choose a managed bundle in Core first.','Сначала выберите набор протоколов во вкладке «Ядро».'],
+    ['No matching core in the signed catalog.','В подписанном каталоге нет подходящего ядра.'],
+    ['Could not download the update. Check internet access and try again.','Ошибка загрузки. Проверьте подключение к интернету и повторите попытку.'],
+    ['The update signature is invalid. No updates were installed.','Подпись не прошла проверку. Обновления не установлены.'],
+    ['A previous core backup needs attention.','Найдена резервная копия ядра после прерванного обновления.'],
+    ['Cannot preserve the installed core.','Не удалось сохранить установленное ядро.'],
+    ['The APK signature is invalid.','Подпись APK не прошла проверку.'],
+    ['IPK checksum mismatch.','Контрольная сумма IPK не совпадает.'],
+    ['The package manager did not install the requested version.','Менеджер пакетов не установил нужную версию.'],
+    ['The app was updated. The core update failed.','Приложение обновлено. Ядро обновить не удалось.']
+]);
 function serviceText(text) {
-    if (locale==='ru') return text;
+    if (locale==='ru') return text.split('\n').map(line=>updateMessages.get(line)||line).join('\n');
     return text.split('\n').map(line=>serviceMessages.get(line) || line
         .replace(/^Повтор параметра (cc-\S+)$/, 'Duplicate parameter $1')
         .replace(/^Мало места\. Для установки нужно (\d+) КиБ\.$/, 'Not enough space. Installation requires $1 KiB.')
@@ -443,7 +461,7 @@ return view.extend({
     handleSave: null,
     handleSaveApply: null,
     handleReset: null,
-    load: () => Promise.all([call('status'), read('build'), read('mode'), readProfile(), read('catalog')]),
+    load: () => Promise.all([call('status'), read('build'), read('mode'), readProfile(), call('catalog')]),
     render([raw, build, mode, profile, catalog]) {
         const info = JSON.parse(raw);
         const supported = Object.hasOwn(architectures, info.arch);
@@ -493,6 +511,7 @@ return view.extend({
                     const detail = serviceText(lines.join('\n'));
                     if (code === 'busy') { notify(detail); continue; }
                     if (code !== '0') throw new Error(detail || tr('The operation failed. Check the log.','Не удалось выполнить операцию. Проверьте журнал.'));
+                    if (args[0]?.startsWith('update-')) return JSON.parse(detail);
                     if (['apply','reload'].includes(args[0]) && detail && detail !== '{"warnings":[]}') {
                         ui.showModal(tr('Profile applied','Профиль применён'), [E('pre', {style:'white-space:pre-wrap'}, document.createTextNode(detail)),
                             button(tr('Continue','Продолжить'), () => location.reload(), true)]);
@@ -507,6 +526,7 @@ return view.extend({
         ]);
         languagePicker.value=locale;
         const setupTools=E('div',{class:'cc-row cc-tools'});
+        const setupUpdates=E('div',{class:'cc-setup-updates'});
         function header() {
             root.lang=locale;
             summary.replaceChildren(
@@ -527,6 +547,7 @@ return view.extend({
                     nav.append(b);
                 }
             } else if (!profile) {
+                setupUpdates.replaceChildren(more(tr('App and core updates','Обновление приложения и ядра'),updates()));
                 setupTools.replaceChildren(button(tr('Log','Журнал'),()=>navigate('logs')),
                     button(tr('Refresh status','Обновить статус'),()=>{
                         if (!dirty || window.confirm(tr('Discard the setup draft?','Отменить изменения в мастере?'))) location.reload();
@@ -1093,11 +1114,58 @@ return view.extend({
                 };
             }
         }
-        async function versions() {
-            notify(tr('Checking GitHub for updates…','Сверяю версии с GitHub…'));
-            const [installed,latest,pinned]=JSON.parse(await call('versions'));
-            notify('LuCI '+installed+' · GitHub '+latest+tr(' · Core catalog ',' · каталог ядра ')+pinned+
-                (installed!==latest?tr('\nUpdate from the signed feed in the package manager.','\nОбновите приложение через подписанный источник в менеджере пакетов.'):''));
+        // A check is explicit. Opening LuCI never contacts a release server.
+        let installedVersions, checkedVersions;
+        function updates() {
+            const box=E('section',{class:'cc-updates','aria-label':tr('Updates','Обновления')});
+            const current=E('div',{class:'cc-update-list'});
+            const check=button(tr('Check for updates','Проверить обновления'),()=>start('check'));
+            const both=button(tr('Update all','Обновить всё'),()=>start('all'),true);
+            const buttons={app:button(tr('Update app','Обновить приложение'),()=>start('app')),
+                core:button(tr('Update core','Обновить ядро'),()=>start('core'))};
+            const report=E('p',{role:'status'});
+            function draw([app,core,latest,latestCore,needsCore]) {
+                const item=(id,title,installed,next,available)=>{
+                    const name=E('strong',{},title);
+                    const version=E('span',{},textNode(installed+(available?' → '+next:'')));
+                    buttons[id].disabled=!!latest&&!available;
+                    return E('div',{class:'cc-update-item'},[E('div',{},[name,version]),buttons[id]]);
+                };
+                const needsApp=latest && latest!==app;
+                current.replaceChildren(item('app',tr('LuCI app','Приложение LuCI'),app,latest,needsApp));
+                if (info.installed) current.append(item('core',tr('Concord core','Ядро Concord'),
+                    core||tr('Version unknown','Версия не определена'),latestCore,needsCore));
+                both.disabled=!!latest&&!needsApp&&!needsCore;
+                if (latest) report.textContent=both.disabled?tr('Everything is up to date.','Установлены актуальные версии.'):
+                    tr('Updates available. Choose an item or update both.','Есть обновления. Выберите компонент или обновите всё.');
+            }
+            async function start(which) {
+                if (dirty && which!=='check')
+                    throw new Error(tr('Save or discard your draft before updating.','Сохраните или отмените изменения перед обновлением.'));
+                const reply=await action('update-'+which);
+                if (which==='check') {
+                    checkedVersions=reply;
+                    draw(reply);
+                    notify('');
+                } else if (!reply.app&&!reply.core) {
+                    notify('');
+                    report.textContent=tr('No update needed for this selection.','Для выбранных компонентов обновлений нет.');
+                } else {
+                    const result=reply.app&&reply.core?'all':reply.app?'app':'core';
+                    try {sessionStorage.setItem('concord-clash.updated',result);} catch (_) {}
+                    location.reload();
+                }
+            }
+            const controls=row(check,...(info.installed?[both]:[]));
+            box.append(E('h4',{},tr('Updates','Обновления')),current,controls,report,
+                para(tr('Updates use the signed feed. Updating a running core briefly interrupts connections. Your profile, bundle and compression setting are kept.',
+                    'Обновления из подписанного источника сохраняют профиль, набор протоколов и сжатие. При замене работающего ядра связь ненадолго прервётся.')));
+            if (!installedVersions) installedVersions=call('local-versions').then(JSON.parse);
+            installedVersions.then(values=>draw(checkedVersions||values)).catch(e=>{
+                installedVersions=null;
+                report.textContent=e.message;
+            });
+            return box;
         }
         async function panel() {
             const secret = (await read('secret')).trim();
@@ -1128,8 +1196,7 @@ return view.extend({
                     fact(tr('Start on boot','Автозапуск'),info.boot?tr('On','Включён'):tr('Off','Выключен')),
                     fact('Fake-IP',/^# cc-dns: fake$/m.test(profile)?tr('On','Включён'):tr('Off','Выключен'))
                 ]),
-                row(button(tr('Check for updates','Проверить обновления'),versions)),
-                para(tr('The dashboard uses HTTP port 9090. Only open it on a trusted LAN.','Панель работает по HTTP на порту 9090. Открывайте её только в доверенной сети.')));
+                para(tr('The dashboard uses HTTP port 9090. Only open it on a trusted LAN.','Панель работает по HTTP на порту 9090. Открывайте её только в доверенной сети.')),updates());
         }
         header();
         root.append(E('style',{},`
@@ -1249,6 +1316,30 @@ return view.extend({
             .cc .cc-more {margin:0; padding:0; background:none; border:none; min-width:0}
             .cc .cc-more > summary {cursor:pointer; font-weight:600; line-height:1.45; padding:5px 0; text-decoration:underline; text-underline-offset:3px; text-decoration-color:#287ddd}
             .cc .cc-more[open] > :not(summary) {margin:8px 0 0; max-width:78ch}
+            .cc .cc-updates {display:grid; grid-template-columns:minmax(0,1fr); gap:12px; margin-top:4px;
+                border-top:1px solid #8795a450; padding-top:16px}
+            .cc .cc-updates h4 {margin:0; font-size:1.16em; font-weight:600; line-height:1.4}
+            .cc .cc-update-list {display:grid; gap:10px; grid-template-columns:minmax(0,1fr)}
+            .cc .cc-update-item {display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:8px}
+            .cc .cc-update-item > div {display:flex; align-items:baseline; gap:5px 14px; flex-wrap:wrap}
+            .cc .cc-update-item span {font-variant-numeric:tabular-nums; overflow-wrap:anywhere; opacity:.87}
+            .cc .cc-update-item .btn {overflow-wrap:normal; word-break:normal; white-space:normal}
+            .cc .cc-setup-updates {margin:8px 0 0}
+            .cc .cc-update-item button {margin:0; min-height:36px; width:15em; max-width:100%;
+                white-space:normal; height:auto; line-height:1.35; padding:7px; border-radius:5px}
+            .cc .cc-updates .cc-row {justify-content:space-between}
+            .cc .cc-updates p:empty {display:none}
+            .cc .cc-updates [role=status] {font-weight:600}
+            .cc .cc-success {padding:10px 12px; margin-bottom:12px; border-left:3px solid #10956c; background:#13976e14}
+            @container concord (max-width:620px) {
+                .cc .cc-update-item {grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}
+                .cc .cc-update-item > div {display:grid; gap:2px}
+                .cc .cc-update-item button {min-height:44px; width:100%}
+            }
+            @container concord (max-width:355px) {
+                .cc .cc-update-item {grid-template-columns:minmax(0,1fr)}
+                .cc .cc-update-item > div {display:flex; justify-content:space-between}
+            }
             .cc .cc-facts {margin:0; display:grid; gap:14px; grid-template-columns:2fr 1fr 1fr; border-block:1px solid #8795a450; padding:16px 0}
             .cc .cc-facts dt,.cc .cc-facts dd {margin:0; line-height:1.5; overflow-wrap:anywhere}
             .cc .cc-facts dt {font-size:.94em; font-weight:400; opacity:.8}
@@ -1306,11 +1397,22 @@ return view.extend({
                 .cc .cc-choice {padding:10px}
             }
         `),summary,nav,main,feedback);
-        if (!profile) root.append(setupTools);
+        if (!profile) root.append(setupTools,setupUpdates);
         if (info.busy) {
             show(tr('Operation in progress','Операция выполняется'), para(tr('You can come back later. The page will refresh when the operation finishes.','Можно вернуться позже. Страница обновится после завершения.')));
             action().catch(e => { home(); notify(e.message, true); });
-        } else home();
+        } else {
+            home();
+            try {
+                const result=sessionStorage.getItem('concord-clash.updated');
+                sessionStorage.removeItem('concord-clash.updated');
+                if (result) {
+                    const message=result==='all'?tr('App and core updated.','Приложение и ядро обновлены.'):
+                        result==='app'?tr('App updated.','Приложение обновлено.'):tr('Core updated.','Ядро обновлено.');
+                    root.insertBefore(E('p',{class:'cc-success',role:'status'},message),main);
+                }
+            } catch (_) {}
+        }
         return root;
     }
 });

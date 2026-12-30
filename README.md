@@ -2,7 +2,13 @@
 
 Set up the [Concord](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105) proxy core from LuCI on OpenWrt. This fork of [SSClash 4.7.1](https://github.com/zerolabnet/SSClash/tree/4ee3075) includes a first-run wizard and a local MetaCubeXD dashboard. Configure it in a browser on your phone or computer.
 
-**[Download Concord Clash](https://github.com/daniil5uvorov/concord-clash/releases/latest)** · [Standalone cores](https://github.com/daniil5uvorov/concord-openwrt/releases/latest) · [Test results](docs/verification.md)
+**[Download Concord Clash](https://github.com/daniil5uvorov/concord-clash/releases/latest)** · [Standalone cores](https://github.com/daniil5uvorov/concord-openwrt/releases/latest) · [Screenshots](docs/screenshots.md) · [Test results](docs/verification.md)
+
+## Update from LuCI
+
+From v0.1.9, open **Services → Concord Clash → Overview → Updates**. Select **Update all** to check and install available versions in one action. **Update app** and **Update core** work separately. **Check for updates** previews the versions without installing anything. Save your edits first. A running core briefly restarts when its binary changes.
+
+On v0.1.8 or earlier, install the new universal package once from **System → Software** or **System → Packages** using the [signed feed](docs/feed.md#first-run-and-updates). Reload LuCI after the upgrade. [See the update controls](docs/updates-mobile.png).
 
 ## Quick install over SSH
 
@@ -103,7 +109,7 @@ The dashboard uses HTTP on the router's LAN IPv4 address at port 9090 under `/ui
 
 ## Build and publish
 
-The [core repository](https://github.com/daniil5uvorov/concord-openwrt) checks for stable Concord releases every three hours. This project checks for new complete core catalogs hourly, publishes app packages and updates the signed feed. See [publishing](docs/publishing.md) for recovery steps. Updates are offered in the package manager. Nothing is pushed to running routers.
+The [core repository](https://github.com/daniil5uvorov/concord-openwrt) checks for stable Concord releases every three hours. This project checks for new complete core catalogs hourly, publishes app packages and updates the signed feed. See [publishing](docs/publishing.md) for recovery steps. Updates are offered in the app and in the package manager. The router installs them only when requested.
 
 To update the pinned core manually, copy `catalog.txt` from a verified [core release](https://github.com/daniil5uvorov/concord-openwrt/releases) into `luci-app-concord-clash/rootfs/opt/concord-clash/catalog` and commit it. Pushing a new `vX.Y.Z` tag builds IPK and APK packages and publishes them after verification. A manual workflow run creates artifacts without publishing.
 

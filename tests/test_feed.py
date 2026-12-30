@@ -32,3 +32,16 @@ class Feed(unittest.TestCase):
                 (folder / name).touch()
             with self.assertRaises(ValueError):
                 feed.one(folder, '*_all.ipk')
+
+    def test_signed_update_input_is_the_packaged_catalog(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder=Path(work)
+            catalog=folder/'opt/concord-clash/catalog'
+            catalog.parent.mkdir(parents=True)
+            catalog.write_bytes(b'catalog from this release\n')
+            feed.tar(folder/'data.tar.gz',folder,['opt'])
+            package=folder/'app.ipk'
+            feed.tar(package,folder,['data.tar.gz'])
+            body=feed.update_manifest(package,'0.1.9-r1')
+            self.assertEqual(body, b'concord-clash-updates-v1 0.1.9-r1 '+
+                hashlib.sha256(package.read_bytes()).hexdigest().encode()+b'\n'+catalog.read_bytes())

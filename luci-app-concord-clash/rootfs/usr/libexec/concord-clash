@@ -153,6 +153,7 @@ install_core() {
     case "$arch" in aarch64|x86_64|armv7|i686) ;; *) fail "Архитектура не поддерживается" ;; esac
     case "$1" in popular|extended|full) ;; *) fail "Неизвестный набор протоколов" ;; esac
     requested=${2:-auto}
+    catalog_file=${3:-$base/catalog}
     case "$requested" in
         auto) formats='raw upx' ;;
         raw|upx) formats=$requested ;;
@@ -163,7 +164,7 @@ install_core() {
     selected=
     for packing in $formats; do
         filename=concord-$arch-$1-$packing
-        row=$(awk -v a="$arch" -v p="$packing" -v n="$filename" '$1==a && $3==p && $6 ~ ("/" n "$") {print $4, $5, $6; exit}' "$base/catalog")
+        row=$(awk -v a="$arch" -v p="$packing" -v n="$filename" '$1==a && $3==p && $6 ~ ("/" n "$") {print $4, $5, $6; exit}' "$catalog_file")
         [ -n "$row" ] || continue
         read -r bytes sha asset <<EOF
 $row
@@ -214,6 +215,8 @@ EOF
         fail "Новое ядро не запустилось. Возвращено прежнее."
     fi
     echo "$1 $selected" >build
+    tag=${asset%/*}
+    echo "${tag##*/} $sha" >core.version
     rm -f "$core.old"
 }
 run() {
@@ -230,7 +233,12 @@ run() {
             [ -c /dev/net/tun ] || fail "Модуль TUN недоступен для этой прошивки" ;;
         apply) apply "$2" ;;
         reload) apply "$2" reload ;;
-        install) install_core "$2" "${3:-auto}" ;;
+        install)
+            . "$base/bin/updates"
+            install_core "$2" "${3:-auto}" "$(effective_catalog)" ;;
+        update-check|update-app|update-core|update-all)
+            . "$base/bin/updates"
+            perform_update "$1" ;;
         stop) "$svc" disable; halt ;;
         start) [ -s profile.yaml ] || fail "Настройте профиль"; wait_start || { halt; fail "Ошибка запуска"; }; if ! grep -qx '# cc-autostart: off' profile.yaml; then "$svc" enable; fi ;;
         *) exit 2 ;;
@@ -238,6 +246,8 @@ run() {
 }
 case "${1:-}" in
     status) status ;;
+    local-versions) . "$base/bin/updates"; local_versions ;;
+    catalog) . "$base/bin/updates"; cat "$(effective_catalog)" ;;
     lists-page)
         case "${2:-}" in ''|*[!0-9]*) exit 2 ;; esac
         list_archive | dd iflag=fullblock bs=16384 skip="$2" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"' ;;

@@ -39,13 +39,40 @@ In LuCI, open **System → Software**, search for `luci-app-concord-clash` under
 
 ## First run and updates
 
-Refresh LuCI, then open **Services → Concord Clash**. Choose a core and [configure a subscription or YAML profile](../README.md#first-setup). The wizard detects the firmware architecture. Unsupported platforms can install the UI but cannot run the core. Check [compatibility](../README.md#compatibility-and-storage) first.
+Open **Services → Concord Clash**. The [two-step wizard](screenshots.md#first-run) detects the router ABI. Choose a protocol bundle and add a subscription or a trusted YAML profile. See [supported firmware and architectures](../README.md#compatibility-and-storage). The language selector in the header switches between English and Russian.
 
-For future application versions, refresh **Update lists** and check **Updates** for this package. The app pins a verified core catalog. Installing a new app version does not replace an existing core by itself.
+### Getting the update buttons
+
+If the installed app predates v0.1.9, open **System → Software** or **System → Packages**, click **Update lists**, find `luci-app-concord-clash` in **Updates** and upgrade just that package. Reload LuCI without cached assets. The previous app has no self-update button. A router already using the signed feed needs no additional key or SSH session. For older manual installations with a bundled core, keep a backup of `/opt/concord-clash/` before using the package manager to switch to a universal package.
+
+### Updating from the app
+
+Open **Services → Concord Clash → Overview → Updates**. During setup, expand **App and core updates** below the wizard. Save or discard pending changes before installing. There is no scheduled installation on the router.
+
+| Action | Result |
+| --- | --- |
+| Check for updates | Verifies the signed metadata and previews available versions. No package is installed. |
+| Update app | Updates the universal LuCI package and its bundled dashboard. Preserves the installed core and settings. |
+| Update core | Downloads the matching architecture, bundle and compression format if the binary differs. A running service briefly restarts. A stopped service stays stopped. |
+| Update all | Checks both components, updates the application first, then replaces the core if needed. No separate check is required. |
+
+The core version is the release tag from [concord-openwrt](https://github.com/daniil5uvorov/concord-openwrt/releases). **Version unknown** means the installed bytes could not be matched to the local catalog or a recorded digest. Updating a managed bundle replaces a different binary with the signed catalog selection. Use **Core** to change the bundle or UPX preference. Before initial installation, install the core through the wizard.
+
+The updater uses public keys shipped with the application and verifies a signed release manifest. It verifies the IPK digest on opkg and the APK and index signatures on apk. The updater does not add system keys or edit repository settings. It contacts the publisher only on request. The system-wide feed described above also makes updates available in the OpenWrt package manager.
+
+[Desktop controls](updates.png) · [Phone controls](updates-mobile.png) · [Verification](verification.md)
+
+### If an update fails
+
+- **Connection or signature failure** — check the router clock, DNS and access to GitHub. A cached index can briefly lag a release. Retry later and keep signature checks enabled.
+- **Not enough space** — the new core needs room alongside the installed one plus a 1 MiB reserve. Free space or explicitly switch to UPX on the Core tab if supported.
+- **Startup failure** — the installer checks the candidate profile before switching binaries. If the replacement fails its startup check, it restores the prior binary and attempts to start it. Review **Log** and verify service status.
+- **Partial update** — if the application upgraded but the core failed, the application stays upgraded. Reload LuCI and retry **Update core** after correcting the error. A package-manager failure may require repair from **System → Software**.
+- **Backup warning** — a leftover `bin/concord.keep` may be the only copy of a starter core after a power loss. Preserve it and `build.keep` before recovery. Do not delete the backup blindly.
 
 ## Remove the feed
 
-Removing the feed stops updates from this source. It leaves the installed app and its configuration in place.
+Removing the feed stops package-manager checks against this source. The in-app updater can still use its own pinned public keys on request. It leaves the installed app and its configuration in place.
 
 - **24.10** — remove `concord-clash-feed` in LuCI and update the package lists. If you used the quick installer instead, run `rm -f /etc/opkg/concord-clash.conf /etc/opkg/keys/b3d5cbd109383d7e` and then `opkg update`.
 - **25.12** — remove only the two files added above and refresh the index.

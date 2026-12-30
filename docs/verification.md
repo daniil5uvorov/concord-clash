@@ -1,5 +1,38 @@
 # Verification
 
+## LuCI v0.1.9
+
+The tests use disposable QEMU guests. The project does not claim coverage of every physical router, phone or subscription provider.
+
+| Scenario | Result |
+| --- | --- |
+| OpenWrt 24.10.8 x86-64, opkg | A browser-driven staged upgrade from the v0.1.8 architecture-specific IPK to the v0.1.9 universal IPK preserved the running PID, binary, selection, mode and profile. |
+| OpenWrt 25.12.2 ARM64, apk | The updater installed the signed universal APK in an isolated repository. The active service kept its PID and file checksums. |
+| Core replacement | The x86-64 guest installed the v0.1.3 Popular UPX binary over an earlier build, kept its bundle and format, and returned to running state. The ARM64 guest skipped an identical binary. |
+| Rejection paths | The guest rejected altered manifest data, a corrupt IPK and a corrupt APK. Shell tests exercise downgrades, wrong hashes, invalid bundle metadata, restoration of starter files and rollback after simulated startup failure. |
+| Browser | Chrome tested the English and Russian wizard and seven tabs at 320, 390, 600, 768 and 1280 px. The [gallery](screenshots.md) uses test data. |
+
+The staged tests used a disposable manifest signing key, released packages and a locally built candidate IPK. They exercised the package managers inside the VMs. The application version shown in the update preview is the installed package version before the staged upgrade.
+
+## Reproducing the checks
+
+From the repository root, run the following commands with Node.js, Python 3 and a POSIX shell.
+
+```sh
+python3 -m unittest discover tests
+node tests/ui.cjs
+sh tests/arch.sh
+sh tests/upgrade.sh
+sh tests/install.sh
+python3 packaging/package.py ipk
+```
+
+For browser checks, install Chrome and make `playwright-core` available to Node. Use a disposable LuCI guest bound to localhost. Run the [tab checks](../tests/tabs.cjs) with `LUCI_PORT=18089` and the [settings checks](../tests/settings-layout.cjs) as described below. Never use a customer profile for screenshots. Test updates with a temporary profile, record checksums and process IDs and verify the installed package with the native package manager. Test a failed download before a live upgrade.
+
+## Historical results
+
+The following sections record earlier releases. Binary sizes, supported profiles and test scope belong to the named release. See the [current catalog](../luci-app-concord-clash/rootfs/opt/concord-clash/catalog) for present sizes.
+
 ## LuCI v0.1.4
 
 An OpenWrt 25.12.2 ARM64 VM ran the Popular core from the v0.1.3 catalog. The test used a local subscription fixture, an explicit HTTP proxy request and LuCI in Chromium. A domain list created through the form appeared in the YAML editor. A route edited in YAML appeared back in the form. The controller log showed the matching list and DIRECT or REJECT as selected.
@@ -39,7 +72,7 @@ The installer rejected an incorrect SHA-256 digest and an x86-64 ELF presented t
 
 Earlier integration checks used an ARM64 VM with a DIRECT profile. TCP and UDP from a separate network namespace reached their test destinations through the LAN rules. The nftables table and policy routing rule were removed after stopping the service. A local subscription fixture populated the Proxy group. The browser test reached the MetaCubeXD overview from LuCI.
 
-No physical routers or customer subscriptions were used. The tests do not cover every individual protocol, every CPU model or every package and firmware combination. These files were built locally while GitHub-hosted jobs were queued.
+No physical routers or customer subscriptions were used. The tests do not cover every individual protocol, every CPU model or every package and firmware combination. Those early test binaries were built locally.
 
 ## LuCI v0.1.5
 

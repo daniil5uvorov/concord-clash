@@ -31,6 +31,8 @@ flock() { :; }
 """
         self.assertIn('. /opt/concord-clash/bin/common', helper)
         (self.root / 'install').write_text(helper.replace('. /opt/concord-clash/bin/common', mock))
+        (self.root / 'bin').mkdir()
+        (self.root / 'bin/updates').write_bytes(Path('luci-app-concord-clash/rootfs/opt/concord-clash/bin/updates').read_bytes())
         lines = []
         for arch, packing, size in [('aarch64','raw',2049), ('aarch64','upx',1024), ('armv7','upx',1000)]:
             file = f'concord-{arch}-popular-{packing}'
@@ -62,3 +64,16 @@ flock() { :; }
         self.install(1027, '*', success=False)
         self.assertEqual((self.root / 'concord').stat().st_size, 1024)
         self.assertEqual((self.root / 'build').read_text(), 'popular upx\n')
+
+    def test_failed_restart_restores_core_and_bundle(self):
+        self.install(1027, 'raw')
+        src = self.root / 'install'
+        src.write_text(src.read_text().replace('case "${1:-}" in', """
+healthy() { return 0; }
+halt() { :; }
+wait_start() { return 1; }
+svc=true
+case "${1:-}" in"""))
+        self.install(1027, 'upx', success=False)
+        self.assertEqual((self.root / 'concord').stat().st_size, 2049)
+        self.assertEqual((self.root / 'build').read_text(), 'popular raw\n')

@@ -92,7 +92,7 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag \
             --title "Concord Clash $GITHUB_REF_NAME" \
-            --notes "English and Russian LuCI interface, two-step first setup, inline help and mobile layouts across all seven tabs. [Install from the signed feed](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/feed.md). The universal package selects a core for your firmware and supports automatic or manual UPX selection. Architecture-specific packages include Popular UPX. Standalone APKs are unsigned. [Core releases](https://github.com/daniil5uvorov/concord-openwrt/releases)." dist/*
+            --notes "Update the app, the selected Concord core or both from Overview in LuCI. Includes signed update metadata and preserves the selected bundle and compression format. [Screenshots](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/screenshots.md). [Install from the signed feed](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/feed.md). The universal package selects a core for your firmware and supports automatic or manual UPX selection. Architecture-specific packages include Popular UPX. Standalone APKs are unsigned. [Core releases](https://github.com/daniil5uvorov/concord-openwrt/releases)." dist/*
       - name: Request signing on the protected main branch
         if: github.event_name == 'workflow_dispatch'
         env:

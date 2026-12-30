@@ -52,6 +52,18 @@ def bootstrap(dest, key, fingerprint):
         tar(dest / 'concord-clash-feed.ipk', root, ['debian-binary', 'control.tar.gz', 'data.tar.gz'])
 
 
+def update_manifest(ipk, version):
+    """Bind the IPK and the complete core catalog to the same signed release."""
+    with tarfile.open(ipk) as archive:
+        with tarfile.open(fileobj=archive.extractfile('./data.tar.gz')) as payload:
+            catalog = payload.extractfile('./opt/concord-clash/catalog').read()
+    if not catalog or len(catalog) > 32768 or not catalog.endswith(b'\n'):
+        raise ValueError('Invalid update catalog')
+    digest = hashlib.sha256(ipk.read_bytes()).hexdigest()
+    header = f'concord-clash-updates-v1 {version} {digest}\n'.encode()
+    return header + catalog
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('release', type=Path)
@@ -86,6 +98,10 @@ def main():
         parser.error('Invalid opkg fingerprint')
     subprocess.run([usign, '-S', '-s', args.keys / 'opkg.key', '-m', opkg / 'Packages'], check=True)
     subprocess.run([usign, '-V', '-p', key, '-m', opkg / 'Packages'], check=True)
+    manifest = opkg / 'updates'
+    manifest.write_bytes(update_manifest(ipk, version))
+    subprocess.run([usign, '-S', '-s', args.keys / 'opkg.key', '-m', manifest], check=True)
+    subprocess.run([usign, '-V', '-p', key, '-m', manifest], check=True)
     shutil.copyfile(key, stage / 'opkg.pub')
     shutil.copyfile(args.keys / 'apk.pem', stage / 'apk.pem')
     bootstrap(stage, key, fingerprint)

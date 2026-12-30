@@ -66,6 +66,10 @@ const assert=require('node:assert/strict');
             }
             for (const width of [1280,768,600,390,320]) {
                 await page.setViewportSize({width,height:2600});
+                if (state==='installed' && width!==1280) {
+                    await page.reload();
+                    await root.waitFor();
+                }
                 if (state==='core') {
                     await root.locator('input[value=popular]').check();
                     await inspect('wizard');
@@ -79,8 +83,13 @@ const assert=require('node:assert/strict');
                     assert.equal(await panel.locator('input[name=coverage]:checked').count(),1);
                     continue;
                 }
-                for (const id of ['home','lists','settings','subscription','yaml','kernel','logs']) {
+                for (const id of ['home','settings','subscription','yaml','kernel','logs','lists']) {
                     await root.locator('[data-page='+id+']').click();
+                    if (id==='home') {
+                        await panel.locator('.cc-update-item').first().waitFor();
+                        assert.equal(await panel.locator('.cc-update-item').count(),2);
+                        assert(await button(t('Update all','Обновить всё')).isEnabled());
+                    }
                     if (id==='yaml') await panel.locator('.ace_editor').waitFor();
                     if (id==='logs') await panel.locator('.cc-log-actions span:not(:empty)').waitFor();
                     if (id==='settings' || id==='subscription') {

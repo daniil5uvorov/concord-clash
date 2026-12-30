@@ -1,10 +1,10 @@
 # Porting SSClash 4.7.1 to Concord
 
-The source baseline is [4ee3075](https://github.com/zerolabnet/SSClash/tree/4ee3075). The supported platform is OpenWrt 24.10 or 25.12 with fw4. This table describes v0.1.8.
+The source baseline is [4ee3075](https://github.com/zerolabnet/SSClash/tree/4ee3075). The supported platform is OpenWrt 24.10 or 25.12 with fw4. This table describes v0.1.9. [Browse the wizard and all seven tabs](screenshots.md).
 
 | Area | Concord Clash implementation |
 | --- | --- |
-| Service and dashboard | Start, stop, automatic startup, health and architecture, bundled MetaCubeXD with a per-router secret, optional release check. |
+| Service and dashboard | Start, stop, automatic startup, health and architecture, bundled MetaCubeXD with a per-router secret, on-demand updates for the app and core. |
 | Configuration | Subscription or Ace YAML editor. Save and restart, compatible live reload, chunked writes, validation and fallback to the previous profile on startup failure. |
 | Local lists | Create, edit, rename, delete, order, disable and route domain or IPv4 text files. Import TXT. The editor manages ordinary file providers under `./lst/`. Multi-rule mappings stay in YAML. |
 | Existing profiles | The form migrates v0.1.4 inline cc-* lists on save. Third-party inline and remote providers retain their original format. Supply referenced local files when copying a profile between routers. |
@@ -13,7 +13,13 @@ The source baseline is [4ee3075](https://github.com/zerolabnet/SSClash/tree/4ee3
 | IP exceptions | The extra file is `lst/fakeip-whitelist-ipcidr.txt`. Local non-DIRECT IP lists can join the capture set on save. Source and destination rules can also be expressed directly in YAML. In restricted capture mode, real destinations outside the set bypass the engine. |
 | Providers | Browser-editable interval, optional device headers, RAM by default or persistent standard cache folders. Provider downloads and node selection are handled by Concord. |
 | Logs | Controller traffic stream with filters and bounded rotation in RAM. Turning off recording sets `log-level: silent` and stops the collector. It preserves earlier entries. Service diagnostics are separate. |
-| Updating | The core picker uses the signed package's pinned catalog. GitHub builds and publishes the three bundles. The app release check is on demand. |
+| Updating | Overview offers separate app and core updates, an optional preview, and Update all. The core picker uses the newest verified catalog saved locally. Automatic release builds do not upgrade running routers. See [update behavior](feed.md#updating-from-the-app). |
+
+## Migrating a profile
+
+Keep a backup of the original YAML and local rule files. Install the matching bundle, import the YAML through the editor, and check its controller and port settings. The wizard manages those fields. Recreate local domain and IPv4 lists in **Lists** or supply the corresponding text files under `/opt/concord-clash/lst/`. Review the routes and fallback before enabling LAN capture. The default router-only mode lets you check the dashboard first.
+
+The desktop and mobile layouts expose the same settings. The language choice is local to the browser. App updates preserve the profile, saved lists and core selection. A core update retains its bundle and UPX format.
 
 ## Differences and limits
 
