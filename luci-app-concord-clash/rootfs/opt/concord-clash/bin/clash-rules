@@ -21,8 +21,10 @@ case "$1" in
   start) stop ;;
   *) exit 2 ;;
 esac
-dev=$(ubus call network.interface.lan status | jsonfilter -e '@.l3_device')
+dev=$(sed -n 's/^# cc-interface: //p' config.yaml)
+[ -n "$dev" ] || dev=$(ubus call network.interface.lan status | jsonfilter -e '@.l3_device')
 case "$dev" in ''|*[!0-9a-zA-Z_.-]*) exit 1 ;; esac
+[ "$dev" != lo ] && [ -d "/sys/class/net/$dev" ] || exit 1
 ! nft list table ip concord_clash >/dev/null 2>&1 || exit 1
 if ip -4 rule | grep -q "^$pref:" || ip -4 route show table "$table" 2>/dev/null | grep -q .; then
     echo "Policy routing table or priority in use" >&2

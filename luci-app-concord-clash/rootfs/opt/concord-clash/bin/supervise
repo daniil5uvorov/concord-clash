@@ -5,6 +5,10 @@ cd "$home"
 cleanup() {
     trap - EXIT INT TERM
     rm -f ready
+    if [ -n "${monitor:-}" ]; then
+        kill "$monitor" 2>/dev/null || :
+        wait "$monitor" || :
+    fi
     "$rules" stop || :
     if [ -n "${pid:-}" ]; then
         kill "$pid" 2>/dev/null || :
@@ -27,9 +31,12 @@ managed=0
 if grep -qx '# Concord Clash subscription' "$base/profile.yaml"; then
     managed=1
     # A provider cache belongs only to the URL for which it was fetched.
-    if ! sha256sum -c subscription.sha >/dev/null 2>&1; then
+    provider=$(sed -n '/^  subscription: *$/,/^    url: /{ /^    url: /p; }' "$base/profile.yaml")
+    if [ -n "$provider" ]; then signature=$(printf '%s' "$provider" | sha256sum)
+    else signature=$(sha256sum "$base/profile.yaml"); fi
+    if [ "$signature" != "$(cat subscription.sha 2>/dev/null)" ]; then
         rm -f providers/subscription.yaml
-        sha256sum "$base/profile.yaml" >subscription.sha
+        echo "$signature" >subscription.sha
     fi
 fi
 validate "$core" "$home/config.yaml"
@@ -50,6 +57,8 @@ for i in $(seq 1 25); do
         fi
         [ "$mode" != lan ] || "$rules" start
         echo "$addr" >ready
+        "$base/bin/monitor" "$addr" &
+        monitor=$!
         wait "$pid"
         exit $?
     fi

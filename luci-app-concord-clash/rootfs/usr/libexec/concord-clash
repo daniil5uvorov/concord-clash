@@ -6,11 +6,12 @@ fail() { echo "$*" >&2; exit 1; }
 free_kb() { df -k "$base" | awk 'END {print $(NF-2)}'; }
 note() { echo "$*" > "$home/progress"; }
 status() {
-    local running=false installed=false size=0 busy=false
+    local running=false installed=false size=0 busy=false boot=false
+    "$svc" enabled && boot=true
     (flock -n 8) 8>"$home/lock" || busy=true
     healthy && running=true
     if [ -x "$core" ] && check_arch "$core" 2>/dev/null; then installed=true; size=$(wc -c <"$core"); fi
-    printf '{"arch":"%s","firmware":"%s","lan":"%s","free":%s,"installed":%s,"size":%s,"running":%s,"busy":%s}\n' "$arch" "$DISTRIB_ARCH" "$(lan)" "$(free_kb)" "$installed" "$size" "$running" "$busy"
+    printf '{"arch":"%s","firmware":"%s","lan":"%s","free":%s,"installed":%s,"size":%s,"running":%s,"busy":%s,"boot":%s}\n' "$arch" "$DISTRIB_ARCH" "$(lan)" "$(free_kb)" "$installed" "$size" "$running" "$busy" "$boot"
 }
 wait_start() {
     "$svc" start || return 1
@@ -35,9 +36,29 @@ apply() {
         fail "Удалите параметры контроллера, портов и allow-lan. Их задаёт мастер."
     fi
     check_arch "$core"
+    device=$(sed -n 's/^# cc-interface: //p' profile.tmp)
+    if [ "$1" = lan ] && [ -n "$device" ]; then
+        case "$device" in lo|*[!0-9a-zA-Z_.-]*) fail "Недопустимый интерфейс" ;; esac
+        [ -d "/sys/class/net/$device" ] || fail "Интерфейс недоступен"
+    fi
     note 'Проверяю профиль'
     render profile.tmp "$1" >"$home/candidate.yaml"
     validate "$core" "$home/candidate.yaml"
+    if [ "${2:-}" = reload ]; then
+        healthy && [ "$(cat mode)" = "$1" ] || fail "Состояние службы изменилось. Обновите страницу."
+        note 'Применяю правила без остановки ядра'
+        cp profile.yaml "$home/previous"
+        cp mode "$home/previous.mode"
+        if ! curl -fsS --noproxy '*' -m 18 -X PUT -H "Authorization: Bearer $(cat secret)" \
+            -H 'Content-Type: application/json' --data '{"path":"/tmp/concord-clash/candidate.yaml"}' \
+            "http://$(cat "$home/ready"):9090/configs" -o /dev/null; then
+            fail "Concord не подтвердил обновление правил. Проверьте журнал."
+        fi
+        mv profile.tmp profile.yaml
+        chmod 600 profile.yaml
+        cat "$home/check"
+        return
+    fi
     was=0
     healthy && was=1
     halt
@@ -49,7 +70,7 @@ apply() {
     echo "$1" > mode
     note "Запускаю Concord"
     if wait_start; then
-        "$svc" enable
+        if grep -qx '# cc-autostart: off' profile.yaml; then "$svc" disable; else "$svc" enable; fi
         cat "$home/check"
         return
     fi
@@ -130,15 +151,24 @@ EOF
 run() {
     case "$1" in
         apply) apply "$2" ;;
+        reload) apply "$2" reload ;;
         install) install_core "$2" "${3:-auto}" ;;
         stop) "$svc" disable; halt ;;
-        start) [ -s profile.yaml ] || fail "Настройте профиль"; wait_start || { halt; fail "Ошибка запуска"; }; "$svc" enable ;;
+        start) [ -s profile.yaml ] || fail "Настройте профиль"; wait_start || { halt; fail "Ошибка запуска"; }; if ! grep -qx '# cc-autostart: off' profile.yaml; then "$svc" enable; fi ;;
         *) exit 2 ;;
     esac
 }
 case "${1:-}" in
     status) status ;;
-    logs) logread -e concord-clash | tail -80 ;;
+    profile-page)
+        case "${2:-}" in ''|*[!0-9]*) exit 2 ;; esac
+        [ -s profile.yaml ] || exit 0
+        dd if=profile.yaml bs=16384 skip="$2" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"' ;;
+    interfaces) ls -1 /sys/class/net | grep -E '^[a-zA-Z0-9_.-]+$' | grep -vx lo || : ;;
+    logs)
+        logread -e concord-clash | tail -20
+        { cat "$home/traffic.old" "$home/traffic.log" 2>/dev/null || :; } | tail -150 | tail -c 35000 ;;
+    clearlogs) : >"$home/traffic.log"; rm -f "$home/traffic.old" ;;
     progress)
         if [ -e "$home/result" ]; then
             cat "$home/result"

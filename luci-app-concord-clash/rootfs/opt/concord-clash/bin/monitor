@@ -1,0 +1,47 @@
+#!/bin/sh
+# Concord publishes traffic records as newline-delimited JSON, not in syslog.
+set -eu
+. /opt/concord-clash/bin/common
+cd "$home"
+addr=$1
+cleanup() {
+    trap - EXIT INT TERM
+    if [ -n "${stream:-}" ]; then kill "$stream" 2>/dev/null || :; fi
+    if [ -n "${writer:-}" ]; then kill "$writer" 2>/dev/null || :; fi
+    rm -f log.pipe
+}
+trap cleanup EXIT
+trap 'exit 0' INT TERM
+rm -f log.pipe
+mkfifo log.pipe
+while [ -s ready ]; do
+    level=$(curl -fsS --noproxy '*' -m 3 -H "Authorization: Bearer $(cat "$base/secret")" \
+        "http://$addr:9090/configs" | jsonfilter -e '@["log-level"]' || :)
+    case "$level" in
+        silent) exit 0 ;;
+        debug|info|warning|error) ;;
+        *) level=info ;;
+    esac
+    # Keep two bounded segments in RAM, even during heavy debug traffic.
+    touch traffic.log
+    awk -v n="$(wc -c < traffic.log)" '
+        /^\{/ {
+            record=strftime("%H:%M:%S") " " substr($0,1,4096)
+            if (n+length(record)>65536) {
+                close("traffic.log")
+                system("mv -f traffic.log traffic.old")
+                n=0
+            }
+            print record >> "traffic.log"
+            fflush("traffic.log")
+            n+=length(record)+1
+        }' <log.pipe &
+    writer=$!
+    curl -fsSN --noproxy '*' --connect-timeout 4 -H "Authorization: Bearer $(cat "$base/secret")" \
+        "http://$addr:9090/logs?level=$level" >log.pipe &
+    stream=$!
+    wait "$stream" || :
+    wait "$writer" || :
+    stream= writer=
+    sleep 2
+done

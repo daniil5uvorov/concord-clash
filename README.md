@@ -35,9 +35,23 @@ If your router cannot reach GitHub, download a package with the exact `DISTRIB_A
 2. Open **Services → Concord Clash**. Select **Popular**, **Extended** or **Full** and press the install button. The wizard displays the download size and checks the available space. If your package includes a core, you can go straight to the configuration step.
 3. Enter an HTTPS URL for a Clash subscription or paste a trusted YAML configuration. Remove `external-controller`, `external-ui`, `secret`, `allow-lan`, `mixed-port` and `tproxy-port` from imported YAML. The wizard sets these fields. The sample DIRECT profile sends traffic directly.
 4. Choose local mode first, then validate and start the service. Open **MetaCubeXD** from LuCI to check your nodes and proxy groups.
-5. To route traffic from LAN devices, edit the configuration and select LAN mode. Starting the service enables automatic startup. Stopping it disables automatic startup.
+5. To route traffic from LAN devices, open Settings and select LAN mode. Check automatic startup there. The Stop button also disables automatic startup.
 
 The current wizard uses Russian labels. The three profile names are the same in all packages.
+
+## Managing an existing profile
+
+After setup, open **Services → Concord Clash**. Navigation labels below follow the Russian UI.
+
+- **Списки** creates local domain and IPv4/CIDR lists. Paste one entry per line or import a TXT file. `example.org` includes subdomains. Use `=example.org` for one exact host. Choose a proxy group, an individual outbound, DIRECT or REJECT. Use the MATCH selector for all other traffic. Put exceptions above broader lists.
+- **YAML** shows the same draft. A new list adds an inline `cc-*` entry to `rule-providers` and a matching `RULE-SET` in `rules`. Changing a route there updates the form. Disabling a list keeps its payload and removes the active rule. Imported providers retain their sources. Edit complex rules and multi-route providers in YAML.
+- **Подписка** updates a wizard subscription without losing the lists. Replacing a custom YAML profile with a subscription creates a fresh profile.
+- **Настройки** selects local or LAN mode, the incoming interface, routing mode, automatic startup, domain sniffing, QUIC blocking, TCP concurrency, unified delay, subscription interval and logging level. Use rule mode to apply lists.
+- **Журнал** follows Concord traffic in RAM. Choose `info` to see destinations, matching rules and outbound nodes. The display refreshes every two seconds. Avoid sharing logs or profiles publicly.
+
+Use **Сохранить и применить** to validate the draft and apply it. List-only changes reload the running core through its controller. Other settings can briefly interrupt proxy traffic. On the first upgrade from 0.1.2 or 0.1.3, start the service or apply settings once to start the new log collector. Refresh the browser cache if the old wizard is still visible.
+
+The browser editor uses [yaml 2.9.1](https://github.com/eemeli/yaml) under MIT. Its license ships beside the local browser bundle. To rebuild it, use esbuild 0.27.4 with `node_modules/yaml/browser/index.js --bundle --platform=browser --global-name=CCYaml --minify`.
 
 ## Choose a core
 
