@@ -6,6 +6,8 @@ elf_arch() {
     case "$head:$machine" in
         7f454c460201:b700) echo aarch64 ;;
         7f454c460201:3e00) echo x86_64 ;;
+        7f454c460101:2800) echo armv7 ;;
+        7f454c460101:0300) echo i686 ;;
         *) echo unsupported ;;
     esac
 }
@@ -13,6 +15,14 @@ target_arch() {
     case "$1:$(elf_arch "$2")" in
         aarch64*:aarch64) echo aarch64 ;;
         x86_64:x86_64) echo x86_64 ;;
+        i386_pentium4:i686) echo i686 ;;
+        arm_cortex-a[5789]_vfpv[34]*:armv7|arm_cortex-a[79]_neon*:armv7|arm_cortex-a15_neon-vfpv4:armv7) echo armv7 ;;
+        arm_cortex-a[79]:armv7)
+            if grep -Eq '(^|[[:space:]])(vfpv[34][^[:space:]]*|neon)([[:space:]]|$)' /proc/cpuinfo; then
+                echo armv7
+            else
+                echo unsupported
+            fi ;;
         *) echo unsupported ;;
     esac
 }

@@ -15,3 +15,18 @@ elf '\076\000'
 [ "$(target_arch x86_64 "$tmp")" = x86_64 ]
 echo hi >"$tmp"
 [ "$(elf_arch "$tmp")" = unsupported ]
+elf32() { elf "$1"; printf '\001' | dd of="$tmp" bs=1 seek=4 conv=notrunc 2>/dev/null; }
+elf32 '\050\000'
+[ "$(elf_arch "$tmp")" = armv7 ]
+for fw in arm_cortex-a5_vfpv4 arm_cortex-a7_neon-vfpv4 arm_cortex-a8_vfpv3 arm_cortex-a9_vfpv3-d16 arm_cortex-a15_neon-vfpv4; do
+    [ "$(target_arch "$fw" "$tmp")" = armv7 ]
+done
+[ "$(target_arch aarch64_cortex-a53 "$tmp")" = unsupported ]
+[ "$(target_arch arm_arm926ej-s "$tmp")" = unsupported ]
+elf32 '\003\000'
+[ "$(target_arch i386_pentium4 "$tmp")" = i686 ]
+[ "$(target_arch i386_pentium-mmx "$tmp")" = unsupported ]
+elf '\267\000'
+for fw in aarch64_generic aarch64_cortex-a53 aarch64_cortex-a72 aarch64_cortex-a76; do
+    [ "$(target_arch "$fw" "$tmp")" = aarch64 ]
+done

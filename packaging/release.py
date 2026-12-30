@@ -7,13 +7,20 @@ import subprocess
 import sys
 import tempfile
 
-from package import NAME, STARTER
+from package import NAME, STARTER, TARGETS
+
+profiles = {
+    "popular": STARTER,
+    "extended": "anytls,hysteria2,masque,mieru,naive,openvpn,ss,tuic,vless,wireguard",
+    "full": "anytls,gost-relay,http,hysteria,hysteria2,masque,mieru,naive,openvpn,shadowquic,snell,socks5,ss,ssh,ssr,trojan,tuic,vless,vmess,wireguard",
+}
+
+
+def packings(arch):
+    return ("raw", "upx") if arch in ("aarch64", "x86_64") else ("upx",)
+
 
 CATALOG = Path(NAME) / "rootfs/opt/concord-clash/catalog"
-TARGETS = {
-    "aarch64": ["aarch64_generic", "aarch64_cortex-a53", "aarch64_cortex-a72", "aarch64_cortex-a76"],
-    "x86_64": ["x86_64"],
-}
 SOURCE = "https://github.com/daniil5uvorov/concord-openwrt/releases/download"
 
 
@@ -34,7 +41,11 @@ def checked_catalog():
                 or (arch, protocols, packing) in records):
             raise ValueError(f"invalid core catalog entry for {arch} {protocols}")
         records[arch, protocols, packing] = int(size), digest, url
-    if len(versions) != 1 or len(records) != 92:
+    expected = {(arch, protocols, packing): f"concord-{arch}-{profile}-{packing}"
+                for arch in TARGETS for profile, protocols in profiles.items() for packing in packings(arch)}
+    if len(versions) != 1 or records.keys() != expected.keys():
+        raise ValueError("incomplete or mixed release")
+    if any(url.rsplit("/", 1)[-1] != expected[k] for k, (_, _, url) in records.items()):
         raise ValueError("incomplete or mixed release")
     return records
 
@@ -62,9 +73,8 @@ def main():
             if core.stat().st_size != size or hashlib.sha256(core.read_bytes()).hexdigest() != digest:
                 raise ValueError(f"invalid binary for {arch}")
             core.chmod(0o755)
-            (folder / "manifest").write_text(f"v1-75f4014f32e1/{arch}/{STARTER}/upx {size} {digest}\n")
             for target in firmware:
-                bundle(args.format, "--arch", target, "--starter", folder)
+                bundle(args.format, "--arch", target, "--starter", core)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 """Build OpenWrt packages from the LuCI tree, with an optional starter core."""
 import argparse
 import os
+import hashlib
 import re
 from pathlib import Path
 import shutil
@@ -9,11 +10,19 @@ import tarfile
 import tempfile
 
 NAME = "luci-app-concord-clash"
-VERSION = os.environ.get("PACKAGE_VERSION", "0.1.0") + "-r1"
+VERSION = os.environ.get("PACKAGE_VERSION", "0.1.1") + "-r1"
 if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+-r1", VERSION):
     raise ValueError("expected X.Y.Z")
-DEPENDS = "luci-base rpcd-mod-file curl ca-bundle usign ip-full kmod-nft-tproxy jsonfilter"
-STARTER = "hysteria2,ss,trojan,vless,vmess"
+DEPENDS = "luci-base rpcd-mod-file curl ca-bundle ip-full kmod-nft-tproxy jsonfilter"
+STARTER = "anytls,hysteria2,naive,vless,wireguard"
+TARGETS = {
+    "aarch64": ["aarch64_generic", "aarch64_cortex-a53", "aarch64_cortex-a72", "aarch64_cortex-a76"],
+    "x86_64": ["x86_64"],
+    "armv7": ["arm_cortex-a5_vfpv4", "arm_cortex-a7", "arm_cortex-a7_neon-vfpv4", "arm_cortex-a7_vfpv4",
+              "arm_cortex-a8_vfpv3", "arm_cortex-a9", "arm_cortex-a9_neon", "arm_cortex-a9_vfpv3-d16",
+              "arm_cortex-a15_neon-vfpv4"],
+    "i686": ["i386_pentium4"],
+}
 OUT = Path("dist").resolve()
 
 
@@ -51,7 +60,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("format", choices=["apk", "ipk"])
     parser.add_argument("--arch", help="DISTRIB_ARCH, e.g. aarch64_cortex-a53")
-    parser.add_argument("--starter", type=Path, help="path to signed-cache starter UPX directory")
+    parser.add_argument("--starter", type=Path, help="path to popular UPX executable from the pinned release")
     parser.add_argument("--catalog", type=Path, help="trusted core catalog for this release")
     args = parser.parse_args()
     if bool(args.arch) != bool(args.starter):
@@ -67,19 +76,21 @@ def main():
             shutil.copyfile(args.catalog, home / "catalog")
         if args.starter:
             src = args.starter
-            import hashlib
-            if not re.fullmatch("aarch64_[a-z0-9_-]+|x86_64",args.arch):
+            target = next((name for name, names in TARGETS.items() if args.arch in names), None)
+            if not target:
                 parser.error("unsupported firmware")
-            target = args.arch.split("_")[0] if args.arch.startswith("aarch64") else "x86_64"
-            binary = (src / "concord").read_bytes()
-            machine = b"\xb7\x00" if target == "aarch64" else b"\x3e\x00"
-            if binary[:6] != b"\x7fELF\x02\x01" or binary[18:20] != machine:
+            binary = src.read_bytes()
+            bits, machine = {"aarch64": (2,183), "x86_64": (2,62), "armv7": (1,40), "i686": (1,3)}[target]
+            if binary[:6] != b"\x7fELF" + bytes([bits,1]) or binary[18:20] != bytes([machine,0]):
                 parser.error("wrong ELF architecture")
-            key, size, digest = (src / "manifest").read_text().split()
-            if key != f"v1-75f4014f32e1/{target}/{STARTER}/upx" or int(size) != len(binary) or hashlib.sha256(binary).hexdigest() != digest:
-                parser.error("incorrect starter manifest")
-            shutil.copy(src / "concord", home / "bin/concord")
-            (home / "build").write_text(STARTER + " upx\n")
+            entries = [line.split() for line in (home / "catalog").read_text().splitlines()]
+            matches = [row for row in entries if row[:3] == [target, STARTER, "upx"]]
+            if (len(matches) != 1 or matches[0][3:5] != [str(len(binary)), hashlib.sha256(binary).hexdigest()]
+                    or not matches[0][5].endswith(f"/concord-{target}-popular-upx")):
+                parser.error("incorrect starter digest or category")
+            shutil.copyfile(src, home / "bin/concord")
+            (home / "bin/concord").chmod(0o755)
+            (home / "build").write_text("popular upx\n")
         if args.format == "ipk":
             ipk(temp, root, args.arch or "all")
         else:

@@ -14,9 +14,7 @@
       "file": {
         "/opt/concord-clash/profile.yaml": ["read"],
         "/opt/concord-clash/secret": ["read"],
-        "/opt/concord-clash/builder": ["read"],
         "/opt/concord-clash/profile.tmp": ["write"],
-        "/opt/concord-clash/builder.tmp": ["write"],
         "/usr/libexec/concord-clash": ["exec"]
       },
       "ubus": { "file": ["read", "write", "exec"] }

@@ -10,14 +10,16 @@ assert.throws(() => subscription('http://insecure.local'));
 assert.throws(() => subscription('https://x.net\nexternal-ui: /'));
 assert.ok(subscription('https://x.net/a?x=1&b=2').includes('https://x.net/a?x=1&b=2'));
 assert.match(subscription('https://x.net/proxies'),/^    proxy: DIRECT$/m);
-const match = Function(js.split('return view.extend')[0] + '\nreturn bestBuild')();
+const {releaseBuild}=Function(js.split('return view.extend')[0]+'\nreturn {releaseBuild}')();
 const list = [
- 'aarch64 ss,vless upx 123 000 https://example.com/arm',
- 'x86_64 vless upx 100 000 https://example.com/x86',
- 'aarch64 vless raw 300 000 https://example.com/raw',
- 'aarch64 ssh,ss,vless upx 151 000 https://example.com/full'
+ 'aarch64 anytls,vless upx 123 000 https://github.com/x/y/releases/download/v1/concord-aarch64-popular-upx',
+ 'aarch64 anytls,vless raw 300 000 https://github.com/x/y/releases/download/v1/concord-aarch64-popular-raw',
+ 'x86_64 anytls,vless upx 99 000 https://github.com/x/y/releases/download/v1/concord-x86_64-popular-upx',
+ 'aarch64 anytls,ss,vless upx 155 000 https://github.com/x/y/releases/download/v1/concord-aarch64-extended-upx'
 ].join('\n');
-assert.equal(match(list,'aarch64',['vless'],'upx').bytes,123);
-assert.equal(match(list,'aarch64',['ssh','ss'],'upx').bytes,151);
-assert.equal(match(list,'aarch64',['vless'],'raw').bytes,300);
-assert.equal(match(list,'x86_64',['ssh'],'raw'),null);
+assert.equal(releaseBuild(list,'aarch64','popular').bytes,123);
+assert.equal(releaseBuild(list,'aarch64','extended').bytes,155);
+assert.equal(releaseBuild(list,'aarch64','full'),null);
+assert.equal(releaseBuild(list,'x86_64','popular').bytes,99);
+assert.doesNotMatch(js,/builder\.tmp|type:'checkbox'/);
+assert.match(js,/VLESS · REALITY · XHTTP/);

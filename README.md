@@ -1,82 +1,76 @@
-# concord-clash
+# Concord Clash
 
-Форк [SSClash 4.7.1](https://github.com/zerolabnet/SSClash/tree/4ee3075) для LuCI. Внутри работает [Concord](https://github.com/concord-net/concord/tree/75f4014f32e149732979cf167485820199263400), закреплённый во FlClash на момент разработки. [Скачать пакеты LuCI](https://github.com/daniil5uvorov/concord-clash/releases) · [Скачать ядра](https://github.com/daniil5uvorov/concord-openwrt/releases)
+Set up the [Concord](https://github.com/concord-net/concord/tree/75f4014f32e149732979cf167485820199263400) proxy core from LuCI on OpenWrt. This fork of [SSClash 4.7.1](https://github.com/zerolabnet/SSClash/tree/4ee3075) includes a first-run wizard and a local MetaCubeXD dashboard. You can install it from a phone, Windows, macOS or Linux using a browser.
 
-В релизных пакетах доступны автоматический выбор ядра и переход в MetaCubeXD. Для установки с телефона, Windows, macOS или Linux достаточно браузера. Интернет для скачивания ядра нужен самому роутеру.
+**[Download Concord Clash](https://github.com/daniil5uvorov/concord-clash/releases/latest)** · [Standalone cores](https://github.com/daniil5uvorov/concord-openwrt/releases/latest) · [Test results](docs/verification.md)
 
-## Первая установка
+## Which file should I download?
 
-1. Откройте **Система → Пакеты** в LuCI и обновите списки. В OpenWrt 24.10 загрузите IPK, в 25.12 загрузите APK. Это локальные пакеты без подписи репозитория OpenWrt. Сверьте SHA256SUMS перед установкой. Зависимости устанавливаются из репозитория прошивки. Для APK при ручной установке потребуется разрешить неподписанный локальный пакет.
-2. Выберите один вариант. Универсальный пакет с суффиксом `all` или `noarch` содержит мастер и MetaCubeXD. Пакет с суффиксом `aarch64_generic`, `aarch64_cortex-a53`, `aarch64_cortex-a72`, `aarch64_cortex-a76` или `x86_64` содержит ещё и сжатое ядро с VLESS, VMess, Trojan, Shadowsocks и Hysteria 2. Для готового пакета суффикс должен совпасть с DISTRIB_ARCH прошивки. Если не уверены в суффиксе, используйте универсальный пакет.
-3. Откройте **Сервисы → Concord Clash**. Если ядро уже есть, переходите к настройке профиля. Иначе нажмите **Выбрать протоколы**, отметьте нужные исходящие протоколы и нажмите **Получить ядро**. Мастер определит архитектуру прошивки и покажет размер и фактический состав самого маленького подходящего файла. Можно закрыть страницу и вернуться позже.
-4. Вставьте HTTPS-ссылку на подписку Clash или отредактируйте доверенный YAML. Мастер сам добавляет `external-controller`, `external-ui`, `secret`, `allow-lan`, `mixed-port` и `tproxy-port`. Удалите их из импортируемого YAML. Профиль DIRECT в редакторе служит для проверки запуска, весь трафик в нём идёт напрямую.
-5. Сначала выберите локальный прокси. Нажмите **Проверить и запустить**, затем **Открыть MetaCubeXD**. Убедитесь, что группа Proxy содержит нужные узлы. Для всей сети выберите **Изменить профиль → Устройства LAN**. Запуск включает автозагрузку, остановка её выключает.
+| OpenWrt | Package manager | Recommended package |
+| --- | --- | --- |
+| 24.10 | opkg | The file ending in `_all.ipk` |
+| 25.12 | apk | The file ending in `.noarch.apk` |
 
-LuCI требует прав администратора. Установка пакета сама не включает перехват. Не запускайте одновременно с другими прокси на тех же портах. Статус показывает свободное место в разделе установки. При смене ядра нужны свободное место под весь новый файл и ещё 1 МиБ. Распакованная панель занимает около 8 МиБ в RAM. Для самого процесса и рабочих данных также нужна память. UPX экономит flash, на слабом устройстве проверьте запуск без сжатия, если ядро перезапускается.
+The universal package contains LuCI and MetaCubeXD. The wizard detects the router's architecture and downloads the selected core from GitHub Releases. There is no build step on your phone, computer or router.
 
-## Выбор ядра
+If your router cannot reach GitHub, download a package with the exact `DISTRIB_ARCH` suffix of your firmware. It includes the Popular core. Your router still needs access to its OpenWrt feeds for any missing dependencies.
 
-В [concord-openwrt](https://github.com/daniil5uvorov/concord-openwrt) собираются 20 отдельных протоколов и три набора popular, extended и full. Для ARM64 и x86-64 предусмотрены обычный и UPX-вариант. Если выбрано несколько протоколов, мастер может предложить набор с дополнительными протоколами. Ссылки, размеры и SHA-256 закреплены в каталоге внутри пакета, обновление списка происходит при обновлении LuCI. При установке вручную из исходников без каталога нужен свой сборщик.
+## First setup
 
-[Мастер на телефоне](docs/wizard-mobile.png) · [Проверки на OpenWrt](docs/verification.md)
+1. Verify the file against `SHA256SUMS` from the release. In LuCI, open **System → Software** or **Packages**, update the package lists and upload the file. The packages are outside the official OpenWrt feed. Manual APK installation may require allowing an unsigned local package.
+2. Open **Services → Concord Clash**. Select **Popular**, **Extended** or **Full** and press the install button. The wizard displays the download size and checks the available space. If your package includes a core, you can go straight to the configuration step.
+3. Enter an HTTPS URL for a Clash subscription or paste a trusted YAML configuration. Remove `external-controller`, `external-ui`, `secret`, `allow-lan`, `mixed-port` and `tproxy-port` from imported YAML. The wizard sets these fields. The sample DIRECT profile sends traffic directly.
+4. Choose local mode first, then validate and start the service. Open **MetaCubeXD** from LuCI to check your nodes and proxy groups.
+5. To route traffic from LAN devices, edit the configuration and select LAN mode. Starting the service enables automatic startup. Stopping it disables automatic startup.
 
-## Необязательный сборщик на компьютере
+The current wizard uses Russian labels. The three profile names are the same in all packages.
 
-Чтобы оставить в ядре ровно выбранные протоколы, снимите флажок **Готовая сборка из GitHub Releases** и укажите код своего сборщика.
+## Choose a core
 
-На Mac с подготовленным локальным окружением откройте **start-builder.command** двойным щелчком. Скрипт использует нативные Rust и Zig на Mac и уже собранные ядра из .work. В свежем клоне он переключится на Docker.
+| Profile | Outbound protocols |
+| --- | --- |
+| **Popular** | VLESS with REALITY and XHTTP, Hysteria 2, AnyTLS, Naive and WireGuard with AmneziaWG |
+| **Extended** | Popular plus Shadowsocks, TUIC, OpenVPN, Mieru and MASQUE |
+| **Full** | Extended plus VMess, Trojan, HTTP, SOCKS5, SSH, SSR, Hysteria, Gost Relay, Snell and ShadowQUIC |
 
-В локальной сети под Linux или macOS с Docker Compose запустите из каталога проекта
+Every profile supports VLESS with REALITY and XHTTP together. Set `network: xhttp` and use `reality-opts` and `xhttp-opts`. The tested mode is `stream-one`. This revision does not support REALITY over XHTTP with HTTP/3. AmneziaWG uses `amnezia-wg-option` on a `wireguard` node. Full includes all 20 supported outbound protocols. EasyTier and Tailscale require separate libraries and are excluded.
 
-```sh
-./start-builder.sh
-```
+![Choosing a profile in LuCI](docs/wizard-mobile.png)
 
-Скопируйте всю строку после `LuCI: ` в мастер. Компьютер должен оставаться доступен до конца установки. Если автопоиск адреса выбрал VPN, укажите свой LAN-адрес явно через `LISTEN_IP=192.168.1.5 ./start-builder.sh`. Первая компиляция требует нескольких гигабайт места, интернета и времени. Сборщик обрабатывает один заказ за раз. Ядро работает автономно после установки. Команда `docker compose down` останавливает сборщик, ключи и кэш остаются в томе worker.
+## Compatibility and storage
 
-В Windows с Docker Desktop в PowerShell задайте локальный IP своего компьютера и запустите Compose
+| CPU | OpenWrt package architectures |
+| --- | --- |
+| ARM64 / ARMv8 | aarch64_generic, aarch64_cortex-a53, aarch64_cortex-a72, aarch64_cortex-a76 |
+| x86-64 | x86_64 |
+| ARMv7 with VFPv3 or later | Cortex-A5, A7, A8, A9 and A15 variants listed in [the package matrix](packaging/package.py) |
+| 32-bit x86 with SSE2 | i386_pentium4 |
 
-```powershell
-$env:LISTEN_IP = '192.168.1.5'
-$env:PUBLIC_URL = "http://$($env:LISTEN_IP):8787"
-docker compose up --build
-```
+The installer checks the firmware architecture and BusyBox ELF header, then verifies the downloaded executable. MIPS, ARMv5, ARMv6 and Pentium MMX are unsupported. A 64-bit CPU can run 32-bit firmware, so the firmware ABI determines the file.
 
-Для своей VPS запустите `PUBLIC_URL=https://build.example.org docker compose up --build` и настройте HTTPS reverse proxy на 127.0.0.1:8787. Ограничьте доступ и частоту запросов, отключите запись путей в журналы. Токен в пути даёт доступ к ресурсоёмким операциям. Не публикуйте его. HTTP используйте только в доверенной LAN. Сборщик с произвольным выполнением команд недоступен через API. Принимаются только разрешённые параметры. Передавать код подключения нужно по доверенному каналу, поскольку код включает открытый ключ для проверки бинарников, которые будут работать от root. Внешнего публичного сервиса у этой версии нет.
+The LuCI package pins the URLs, sizes and SHA-256 digests of the core release. A replacement needs room for the entire new file plus 1 MiB. The previous binary is retained while an active service restarts. UPX reduces flash usage, but the process needs RAM to unpack. The dashboard uses about 8 MiB of RAM when extracted. The [core repository](https://github.com/daniil5uvorov/concord-openwrt) also publishes uncompressed binaries for ARM64 and x86-64.
 
-Предварительно заполнить кэш можно той же программой
+## Network behavior
 
-```sh
-docker compose run --rm builder python3 -m builder.core aarch64 hysteria2,ss,trojan,vless,vmess upx
-docker compose run --rm builder python3 -m builder.core x86_64 vless raw
-```
+Package installation does not redirect traffic. Local mode serves HTTP and SOCKS5 on `127.0.0.1:7890`. Avoid running multiple proxies on the same ports.
 
-Выполняйте эти команды при остановленном сервере сборки. После наполнения кэша режим `CACHE_ONLY=1` запрещает компиляцию новых сочетаний. В рамках одной версии кэш индексируется по CPU, отсортированному набору протоколов и сжатию. При изменении рецепта обновите schema в builder/core.py, packaging/package.py и usr/libexec/concord-clash.
+LAN mode uses nftables TPROXY for public IPv4 TCP and UDP traffic from the `lan` interface, except ports 53, 67 and 68. DNS, IPv6, private addresses and the router's own traffic retain their usual routes. This mode requires fw4, ip-full, kmod-nft-tproxy, rule priority 10521 and routing table 52201. Stopping the service removes its rules. There is no kill switch. TUN, iptables and SSClash's separate ruleset editor are outside this release.
 
-## Что поддерживается
+[MetaCubeXD](https://github.com/MetaCubeX/metacubexd/tree/6691dd6aedb5b1afb7b881308538a5be623c70d2) ships in every package. Concord serves the dashboard from a real `ui` directory under `/tmp/concord-clash`. Persistent settings live in `/opt/concord-clash`. Rebooting clears runtime changes, cached subscriptions and downloaded geodata from RAM. Save permanent changes in LuCI.
 
-- Статический Linux musl для ARM64 и x86-64. Сверяются DISTRIB_ARCH и заголовок ELF у BusyBox, затем сверяется файл ядра. При несовпадении установка прерывается. ARMv7, MIPS и 32-битные системы пока недоступны.
-- В сборочной копии Concord ограничиваются список доступных исходящих протоколов и фабрика их создания. Остальное удаляет LTO. Общие библиотеки и серверные реализации могут остаться. Это не изоляция протоколов и не гарантия определённого размера. В логах Cargo ожидаемы предупреждения о неиспользуемом коде. EasyTier и Tailscale требуют дополнительных библиотек и исключены из выбора.
-- Сборщик получает архитектуру, протоколы и тип упаковки. Профиль, ключ API и адрес подписки остаются на роутере. У частного сборщика проверяется подпись usign. Для всех установок проверяются соответствие запросу, размер, SHA-256, ELF и результат проверки конфигурации Concord. Предыдущий файл сохраняется до проверки запуска работающего сервиса. Не все ошибки удалённой подписки видны во время проверки YAML.
-- Режим LAN охватывает публичные адреса IPv4 с интерфейса `lan` через nftables TPROXY, TCP и UDP, кроме портов 53, 67, 68. DNS, IPv6, частные адреса и трафик самого роутера идут как обычно. Нужны fw4, ip-full, kmod-nft-tproxy, свободные приоритет 10521 и таблица 52201. Отдельная таблица nft называется `ip concord_clash`. При штатной остановке перехват удаляется. Режим не обеспечивает блокировку выхода напрямую при сбоях. Сложные режимы SSClash, TUN, iptables и отдельный редактор списков в первую версию не вошли.
-- Панель [MetaCubeXD v1.281.1](https://github.com/MetaCubeX/metacubexd/tree/6691dd6aedb5b1afb7b881308538a5be623c70d2) поставляется как статический архив. Скрипт packaging/ui.sh воспроизводит его из gh-pages. Concord запускается в standalone-режиме с рабочим каталогом /tmp/concord-clash и реальной подпапкой ui. Постоянные данные хранятся в /opt/concord-clash. После перезагрузки кэш подписок, геоданные и изменения контроллера в RAM теряются. Сохраните нужные изменения в профиле LuCI.
-- Панель доступна по HTTP на IPv4 интерфейса LAN, порт 9090, путь /ui/. Файлы панели общедоступны в этой сети. API требует случайный ключ, передаваемый панели во фрагменте ссылки. Используйте только в доверенной сети, не открывайте порт на WAN и не пересылайте ссылки из адресной строки. Для управления ядром используйте LuCI. Установка новых протоколов и обновления Mihomo из панели не поддерживаются.
+The dashboard uses HTTP on the router's LAN IPv4 address at port 9090 under `/ui/`. The static files are visible to the LAN. The controller API requires a random secret passed in the link fragment. Use a trusted network, keep the port off the WAN and avoid sharing the dashboard URL.
 
-## Сборка пакетов и проверки
+## Build and publish
 
-Для публикации скачайте `catalog.txt` из проверенного релиза ядра в `luci-app-concord-clash/rootfs/opt/concord-clash/catalog` и зафиксируйте файл. Тег приложения `vX.Y.Z` собирает IPK и APK, сверяет встроенные ядра с этим каталогом и публикует пакеты в Releases. Ручной запуск Actions собирает те же файлы без публикации.
-
-Для SDK OpenWrt скопируйте luci-app-concord-clash в package/ и выполните `make defconfig`, затем `make package/luci-app-concord-clash/compile V=s`. Для локальной упаковки без SDK используйте Python 3 и для APK также apk-tools 3 с mkpkg внутри отдельного Linux-контейнера, как в .github/workflows/build.yml.
+To update the pinned core, copy `catalog.txt` from a verified [core release](https://github.com/daniil5uvorov/concord-openwrt/releases) into `luci-app-concord-clash/rootfs/opt/concord-clash/catalog` and commit it. Pushing a new `vX.Y.Z` tag builds IPK and APK packages and publishes them after verification. A manual workflow run creates artifacts without publishing.
 
 ```sh
-python3 packaging/package.py ipk
-python3 packaging/package.py apk
-python3 packaging/package.py ipk --arch x86_64 --starter .work/v1-75f4014f32e1/x86_64/hysteria2,ss,trojan,vless,vmess/upx
 python3 -m unittest discover tests
 node tests/ui.cjs
 sh tests/arch.sh
+python3 packaging/release.py ipk
 ```
 
-В каталоге dist появляются файлы для установки. Скрипты tests/openwrt.sh и tests/selected.sh запускаются только в одноразовой VM с готовым ядром. Первый заменяет тестовый профиль, запускает и останавливает службу. Проверка tests/reject-artifacts.sh требует отдельного тестового сборщика и VM.
+APK packaging requires a disposable Linux environment with apk-tools 3 and mkpkg. See [the workflow](.github/workflows/build.yml). Run `tests/openwrt.sh` only on a disposable VM because it replaces the test profile and starts the service.
 
-Исходный форк SSClash распространяется по GPLv2, MetaCubeXD по MIT, ядро Concord по GPLv3 или более поздней версии. Перед распространением готовых бинарников приложите лицензии, уведомления зависимостей и соответствующие исходники с рецептом сборки. Изменения ядра выполняются скриптом builder/core.py над зафиксированной версией.
+SSClash is licensed under GPLv2, MetaCubeXD under MIT and Concord under GPLv3 or later. Release assets include the corresponding core source archive, build script and third-party notices.

@@ -1,19 +1,22 @@
-# Проверка 0.1.0 в QEMU
+# Verification for v0.1.1
 
-Обе виртуальные машины запускались из официальных образов OpenWrt с проверкой SHA-256. Ядра собраны на Apple Silicon с Rust 1.100.0, cargo-zigbuild 0.23.0, Zig 0.17.0 и UPX 5.3.1. Использовалась закреплённая во FlClash ревизия Concord 75f4014f32e149732979cf167485820199263400.
+The test machines used official OpenWrt images with verified SHA-256 checksums. The release cores were cross-compiled on Apple Silicon using Rust 1.100.0, cargo-zigbuild 0.23.0, Zig 0.17.0 and UPX 5.3.1. The source revision was [Concord 75f4014](https://github.com/concord-net/concord/tree/75f4014f32e149732979cf167485820199263400).
 
-| Ядро | ELF, байт | UPX, байт |
-| --- | ---: | ---: |
-| ARM64, исходный concord-desktop без внешней библиотеки Tailscale | 32 023 896 | не измерялся |
-| ARM64, пять популярных протоколов | 28 655 736 | 12 861 932 |
-| ARM64, только VLESS | 28 346 288 | 12 737 156 |
-| x86-64, пять популярных протоколов | 33 492 680 | 14 495 848 |
+## Core tests
 
-- **25.12.7, aarch64_generic.** Установлены APK с ядром и без. Заказ VLESS из LuCI вызвал компиляцию на Mac. Проверены получение и перезапуск, сохранение прежнего файла при неправильных ELF, SHA-256 или подписи, выбор YAML, вход из LuCI на экран обзора MetaCubeXD и отказ API без ключа. Для браузера адрес панели переадресовывался на порт VM. На локальной HTTP-фикстуре поставщика группа Proxy выбрала test-vless. Передача пользовательского трафика через реальный VLESS-сервер не проверялась.
-- **24.10.8, x86_64.** Установлен универсальный IPK. Мастер получил из кэша готовую сборку x86-64 с пятью протоколами, подтвердил подпись и установил её. Проверены запуск, ответ /version, отдача HTML панели, отказ API без ключа, остановка и отказ при ошибке YAML.
-- **Сеть.** В ARM64-VM при LAN-профиле с MATCH,DIRECT HTTPS-запрос из отдельного пространства имён вернул HTTP 200. UDP-эхо между двумя пространствами имён вернуло полезную нагрузку. Счётчики nftables выросли для обоих протоколов. После остановки служебная таблица и правило 10521 отсутствовали.
-- **Ограничения.** На физическом роутере, внешней VPS и с реальной подпиской проверки не проводились. Проверена конфигурация Compose. Docker Desktop отказал в записи своей базы метаданных до сборки образа. Нативный сборщик выполнялся на Mac. SDK не запускался. Не все комбинации архитектуры и формата пакета прошли установку.
+All 18 published executables passed a local VLESS + REALITY + XHTTP test in QEMU. The [test](https://github.com/daniil5uvorov/concord-openwrt/blob/v0.1.1/tests/xhttp.py) runs two copies of the actual executable and a local TLS fixture, validates the configuration, transfers a unique value through the proxy using stream-one and stops the server to check that there is no direct fallback. A slow x86-64 VM initially missed the startup deadline. The check now waits for both endpoints and the same executable passed on retry.
 
-На экране шириной 390 px в Chromium проверен также мастер без кода подключения. Из локального каталога с тестовым HTTPS-сервером роутер скачал файл x86-64 размером 14 495 848 байт и прошёл проверку запуска, панели и ошибочного YAML.
+| VM | CPU | Builds tested | Popular UPX, bytes | Extended UPX, bytes | Full UPX, bytes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 25.12.7 armsr/armv8 | aarch64_generic | 6 | 13,146,504 | 13,484,304 | 14,092,416 |
+| 24.10.8 x86/64 | x86_64 | 6 | 14,826,384 | 15,222,256 | 15,914,044 |
+| 25.12.7 armsr/armv7 | arm_cortex-a15_neon-vfpv4 | 3 | 13,110,660 | 13,466,260 | 14,064,332 |
+| 24.10.8 x86/generic | i386_pentium4 | 3 | 15,152,692 | 15,568,888 | 16,284,364 |
 
-[Мастер на телефоне](wizard-mobile.png) · [Собственный сборщик](wizard.png)
+## Scope
+
+The installer rejected an incorrect SHA-256 digest and an x86-64 ELF presented to the ARM64 VM. The Popular core accepted a WireGuard profile with AmneziaWG options and quarantined an SSH node. Parsing the options does not establish interoperability with a live AmneziaWG server.
+
+Earlier integration checks used an ARM64 VM with a DIRECT profile. TCP and UDP from a separate network namespace reached their test destinations through the LAN rules. The nftables table and policy routing rule were removed after stopping the service. A local subscription fixture populated the Proxy group. The browser test reached the MetaCubeXD overview from LuCI.
+
+No physical routers or customer subscriptions were used. The tests do not cover every individual protocol, every CPU model or every package and firmware combination. These files were built locally while GitHub-hosted jobs were queued.

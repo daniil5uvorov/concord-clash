@@ -2,7 +2,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-concord-clash
-PKG_VERSION:=0.1.0
+PKG_VERSION:=0.1.1
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-only MIT
 include $(INCLUDE_DIR)/package.mk
@@ -12,7 +12,7 @@ define Package/$(PKG_NAME)
 	CATEGORY:=LuCI
 	SUBMENU:=3. Applications
 	TITLE:=Concord Clash with MetaCubeXD
-	DEPENDS:=+luci-base +rpcd-mod-file +curl +ca-bundle +usign +ip-full +kmod-nft-tproxy +jsonfilter
+	DEPENDS:=+luci-base +rpcd-mod-file +curl +ca-bundle +ip-full +kmod-nft-tproxy +jsonfilter
 	PKGARCH:=all
 endef
 

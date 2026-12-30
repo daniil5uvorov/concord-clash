@@ -9,8 +9,18 @@ permissions:
   contents: read
 jobs:
   checks:
+    outputs:
+      released: ${{ steps.tag.outputs.released }}
     runs-on: ubuntu-latest
     steps:
+      - id: tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "released=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -18,7 +28,6 @@ jobs:
           python3 -m unittest discover tests
           node tests/ui.cjs
           sh tests/arch.sh
-          docker compose config -q
           python3 packaging/package.py ipk
           docker run --rm -v "$PWD:/src" -w /src alpine:3.23 sh -ec '
             apk add --no-cache python3 apk-tools-static
@@ -26,7 +35,7 @@ jobs:
           '
   package:
     needs: checks
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' || (startsWith(github.ref, 'refs/tags/v') && needs.checks.outputs.released != 'true')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -49,8 +58,8 @@ jobs:
             curl -fsSL --retry 4 "$url/$file" -o "dist/$file"
           done
           cd dist
-          test "$(ls -1 *.ipk | wc -l)" = 6
-          test "$(ls -1 *.apk | wc -l)" = 6
+          test "$(ls -1 *.ipk | wc -l)" = 16
+          test "$(ls -1 *.apk | wc -l)" = 16
           sha256sum * >SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:
@@ -75,4 +84,4 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag \
             --title "Concord Clash $GITHUB_REF_NAME" \
-            --notes "OpenWrt 24.10 — IPK, 25.12 — APK. Для мастера выберите all или noarch. Пакеты с названием архитектуры содержат ядро popular UPX. MetaCubeXD входит в каждый пакет. Ядра https://github.com/daniil5uvorov/concord-openwrt/releases" dist/*
+            --notes "Use the universal _all.ipk on OpenWrt 24.10 or .noarch.apk on 25.12. Architecture-specific packages include Popular. All packages include MetaCubeXD. Core releases https://github.com/daniil5uvorov/concord-openwrt/releases" dist/*

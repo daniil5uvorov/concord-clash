@@ -5,14 +5,23 @@
 
 const base = '/opt/concord-clash/';
 const helper = '/usr/libexec/concord-clash';
-const starter = 'hysteria2,ss,trojan,vless,vmess';
-const protocols = {
-    vless:'VLESS / REALITY', vmess:'VMess', ss:'Shadowsocks', trojan:'Trojan',
-    hysteria2:'Hysteria 2', tuic:'TUIC', anytls:'AnyTLS', wireguard:'WireGuard',
-    openvpn:'OpenVPN', ssh:'SSH', socks5:'SOCKS5', http:'HTTP', ssr:'SSR',
-    hysteria:'Hysteria', masque:'MASQUE', 'gost-relay':'Gost Relay', snell:'Snell',
-    naive:'Naive', mieru:'Mieru', shadowquic:'ShadowQUIC'
+const architectures = {aarch64: 'ARM64 / ARMv8', x86_64: 'x86-64', armv7: 'ARMv7', i686: 'x86 / i686'};
+const categories = {
+    popular: ['Popular', 'VLESS · REALITY · XHTTP, Hysteria 2, AnyTLS, Naive и WireGuard / AmneziaWG.'],
+    extended: ['Extended', 'Всё из Popular плюс Shadowsocks, TUIC, OpenVPN, Mieru и MASQUE.'],
+    full: ['Full', 'Всё из Extended плюс VMess, Trojan, HTTP, SOCKS5, SSH, SSR, Hysteria, Gost Relay, Snell и ShadowQUIC.']
 };
+
+function releaseBuild(text, arch, category) {
+    for (const row of text.trim().split('\n')) {
+        const [target, flags, packing, size, digest, url] = row.split(' ');
+        if (target !== arch || packing !== 'upx' || !url ||
+            !url.endsWith('/concord-' + arch + '-' + category + '-upx')) continue;
+        const bytes = Number(size);
+        if (Number.isSafeInteger(bytes) && bytes > 0) return {bytes, count: flags.split(',').length};
+    }
+    return null;
+}
 
 function dashboard(host, secret) {
     return 'http://' + host + ':9090/ui/#/setup?' + new URLSearchParams({
@@ -68,28 +77,14 @@ async function initializeAceEditor(content) {
     });
 }
 
-function bestBuild(text, arch, chosen, kind) {
-    if (!chosen.length) return null;
-    let best = null;
-    for (const row of text.trim().split('\n')) {
-        const [target, flags, packing, size] = row.split(' ');
-        const bytes = Number(size);
-        if (target !== arch || packing !== kind || !Number.isSafeInteger(bytes) || bytes <= 0) continue;
-        const protocols = flags.split(',');
-        if (chosen.every(id => protocols.includes(id)) && (!best || bytes < best.bytes))
-            best = { protocols, bytes };
-    }
-    return best;
-}
-
 return view.extend({
     handleSave: null,
     handleSaveApply: null,
     handleReset: null,
-    load: () => Promise.all([call('status'), read('build'), read('mode'), read('profile.yaml'), read('builder'), read('catalog')]),
-    render([raw, build, mode, profile, pairing, catalog]) {
+    load: () => Promise.all([call('status'), read('build'), read('mode'), read('profile.yaml'), read('catalog')]),
+    render([raw, build, mode, profile, catalog]) {
         const info = JSON.parse(raw);
-        const supported = ['aarch64','x86_64'].includes(info.arch);
+        const supported = Object.hasOwn(architectures, info.arch);
         const root = E('div', {class:'cc'});
         const main = E('div', {class:'cc-panel'});
         const feedback = E('div', {role:'status',class:'cc-status'});
@@ -136,61 +131,44 @@ return view.extend({
             E('div', {}, [E('h2', {}, 'Concord Clash'), para(info.firmware + '  ·  Свободно ' + mib(info.free * 1024))]),
             E('span', {class:info.running ? 'cc-on' : 'cc-off'}, info.running ? '●  Работает' : info.installed ? 'Остановлен' : 'Ядро не установлено')
         ]);
-        const packed = build.trim().split(' ');
-        const active = (packed[0] || starter).split(',');
-        const kernel = info.installed ? [para('Concord  ·  ' + mib(info.size) + (packed[1] === 'upx' ? '  ·  UPX' : '')),
-            para(packed[0] ? active.map(p => protocols[p] || p).join('  ·  ') : 'Состав сторонней сборки неизвестен')] : [];
-        function custom() {
-            const checks = {};
-            const list = E('div', {class:'cc-grid'}, Object.entries(protocols).map(([id,label]) => {
-                const c = checks[id] = E('input', {type:'checkbox'});
-                c.checked = active.includes(id);
-                return E('label', {}, [c, ' ' + label]);
-            }));
-            const upx = E('input', {type:'checkbox'});
-            upx.checked = packed[1] !== 'raw';
-            const code = E('input', {type:'password', autocomplete:'off', placeholder:'http://192.168.1.5:8787/…#RW…'});
-            code.value = pairing.trim();
-            const auto = E('input', {type:'checkbox'});
-            auto.checked = !!catalog.trim() && !pairing.trim();
-            const privateSettings = E('div', {}, [E('strong', {}, 'Код подключения к сборщику'), code,
-                para('Вставьте строку с доверенного ПК или сервера. Сборщик поставляет исполняемый код.')]);
-            const preview = para('');
-            const selected = () => Object.keys(checks).filter(id => checks[id].checked).sort();
-            const match = () => bestBuild(catalog, info.arch, selected(), upx.checked ? 'upx' : 'raw');
-            function sync() {
-                privateSettings.style.display = auto.checked ? 'none' : '';
-                const candidate = match();
-                preview.textContent = !auto.checked ? 'Сборщик получает только архитектуру, список протоколов и выбор UPX.' :
-                    !selected().length ? 'Отметьте хотя бы один протокол.' :
-                    !candidate ? 'В этом выпуске подходящего ядра нет.' :
-                    'К установке · ' + mib(candidate.bytes) + ' · ' + candidate.protocols.map(id => protocols[id] || id).join(', ') +
-                    (candidate.bytes + 1048576 >= info.free * 1024 ? '. Мало места для установки.' : '');
+        const active = info.installed ? build.trim().split(' ')[0] : '';
+        const kernel = info.installed ? [para('Concord · ' + (categories[active]?.[0] || 'Установлено') + ' · ' + mib(info.size)),
+            ...(categories[active] ? [para(categories[active][1])] : [])] : [];
+
+        function chooseCore() {
+            let choice = categories[active] ? active : 'popular';
+            const cards = [];
+            const detail = para('');
+            const install = button('Установить ядро', () => action('install', choice), true);
+            function select(id) {
+                choice = id;
+                for (const [key, radio, label] of cards) {
+                    radio.checked = key === id;
+                    label.classList.toggle('cc-selected', radio.checked);
+                }
+                const file = releaseBuild(catalog, info.arch, id);
+                const fits = file && file.bytes + 1048576 < info.free * 1024;
+                install.disabled = !fits;
+                install.textContent = 'Установить ' + categories[id][0];
+                detail.textContent = !file ? 'Для этой прошивки нет сборки в каталоге.' :
+                    !fits ? 'Недостаточно места. Освободите ещё ' + mib(file.bytes + 1048576 - info.free * 1024) + '.' :
+                    'GitHub Releases · ' + architectures[info.arch] + ' · UPX · ' + mib(file.bytes);
             }
-            auto.onchange = upx.onchange = sync;
-            Object.values(checks).forEach(c => c.onchange = sync);
-            sync();
-            function select(ids) { Object.keys(checks).forEach(id => checks[id].checked = ids.includes(id)); sync(); }
-            show('Состав ядра · ' + (info.arch === 'aarch64' ? 'ARM64' : 'x86-64'), para('Выберите нужные протоколы. Мастер подберёт минимальный по размеру вариант.'),
-                row(button('Только VLESS', () => select(['vless'])), button('Популярные', () => select(starter.split(','))),
-                    button('Все', () => select(Object.keys(protocols)))), list,
-                E('label', {}, [upx, ' Сжать в UPX для экономии flash']),
-                para('На запуск может потребоваться больше RAM. При проблемах снимите флажок.'),
-                ...(catalog.trim() ? [E('label', {}, [auto, ' Готовая сборка из GitHub Releases'])] : []),
-                privateSettings, preview,
-                row(button('Назад', home), button('Получить ядро', async () => {
-                    const chosen = selected();
-                    if (!chosen.length) throw new Error('Выберите хотя бы один протокол.');
-                    if (auto.checked) {
-                        const candidate = match();
-                        if (!candidate) throw new Error('В этом выпуске подходящего ядра нет.');
-                        return action('install', candidate.protocols.join(','), upx.checked ? 'upx' : 'raw', 'github');
-                    }
-                    if (!/^https?:\/\/[^\s#]+#RW[A-Za-z0-9+/=]{54}$/.test(code.value.trim()))
-                        throw new Error('Нужна полная строка с адресом и открытым ключом сборщика.');
-                    await fs.write(base+'builder.tmp', code.value.trim()+'\n', 384);
-                    await action('install', chosen.join(','), upx.checked ? 'upx' : 'raw');
-                }, true)));
+            const list = E('div', {class:'cc-choices'}, Object.entries(categories).map(([id, [title, description]]) => {
+                const file = releaseBuild(catalog, info.arch, id);
+                const radio = E('input', {type:'radio', name:'cc-category', value:id});
+                radio.onchange = () => select(id);
+                const card = E('label', {class:'cc-choice'}, [
+                    radio, E('strong',{}, title), E('span',{},file ? mib(file.bytes) : 'Недоступно'),
+                    E('span',{class:'cc-desc'}, description)
+                ]);
+                cards.push([id,radio,card]);
+                return card;
+            }));
+            select(choice);
+            show(info.installed ? 'Сменить ядро' : 'Выберите ядро',
+                para('MetaCubeXD уже установлена. Выберите набор, который поддерживает все узлы вашей подписки.'),
+                list, detail, row(...(info.installed ? [button('Назад', home)] : []), install));
         }
         function configure() {
             const link = E('input', {type:'password', autocomplete:'off', placeholder:'https://…'});
@@ -237,16 +215,15 @@ return view.extend({
         }
         function home() {
             if (editor) { editor.destroy(); editor = null; }
-            if (!supported) return show('Неподдерживаемая архитектура',para('Сейчас доступны только ARM64 и x86-64.'));
-            if (!profile || !info.installed) {
-                show('Первая настройка', ...kernel, para(info.installed ? 'Начните с установленного ядра или соберите своё.' :
-                    catalog.trim() ? 'MetaCubeXD уже установлена. Выберите протоколы, и роутер получит подходящее ядро.' : 'MetaCubeXD уже входит в пакет. Для ядра нужен код сборщика или пакет со встроенным ядром.'),
-                    row(...(info.installed ? [button('Настроить профиль',configure,true)] : []),
-                        button('Выбрать протоколы',custom,!info.installed)));
+            if (!supported) return show('Неподдерживаемая архитектура',para('Нет ядра для этой прошивки или процессора. Проверьте архитектуру выше.'));
+            if (!info.installed) return chooseCore();
+            if (!profile) {
+                show('Первая настройка', ...kernel, para('Ядро и MetaCubeXD установлены. Добавьте подписку или профиль YAML.'),
+                    row(button('Настроить профиль',configure,true), button('Сменить ядро',chooseCore)));
             } else {
                 show(mode.trim()==='lan' ? 'Устройства LAN · IPv4' : 'Локальный прокси', ...kernel,
                     row(...(info.running ? [button('Открыть MetaCubeXD ↗',panel,true),button('Остановить',()=>action('stop'))] :
-                        [button('Запустить',()=>action('start'),true)]), button('Изменить профиль',configure),button('Сменить ядро',custom)),
+                        [button('Запустить',()=>action('start'),true)]), button('Изменить профиль',configure),button('Сменить ядро',chooseCore)),
                     para('Панель доступна по HTTP в доверенной LAN на порту 9090.'));
             }
         }
@@ -254,7 +231,7 @@ return view.extend({
             '.cc{max-width:900px;margin:12px auto}.cc-head,.cc-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.cc-head{justify-content:space-between;margin-bottom:16px}',
             '.cc-panel{border:1px solid #8795a452;border-radius:12px;padding:clamp(14px,3vw,26px);display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}',
             '.cc h2,.cc h3,.cc p{margin:0}.cc p{line-height:1.55}.cc-on,.cc-off{padding:7px 12px;border-radius:18px;background:#8194aa20}.cc-on{background:#13976e20;color:#10956c}',
-            '.cc-row .btn{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}.cc label{overflow-wrap:anywhere}.cc-grid{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}.cc-grid label{padding:10px;border:1px solid #8795a452;border-radius:7px;cursor:pointer}',
+            '.cc-row .btn{max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere}.cc label{overflow-wrap:anywhere}.cc-choices{display:grid;gap:10px}.cc .cc-choice{display:grid;align-items:center;grid-template-columns:auto 1fr auto;gap:6px 12px;padding:15px;margin:0;border:1px solid #8795a470;border-radius:10px;text-align:left}.cc .cc-choice input{margin:0}.cc .cc-choice strong{font-size:1.12em}.cc .cc-desc{grid-column:2/4;line-height:1.55}.cc .cc-selected{background:#3187dc10;border-color:#3187dc;box-shadow:inset 0 0 0 1px #3187dc}.cc-choice input{accent-color:#287dd3}',
             '.cc input[type=password]{width:100%;max-width:none;box-sizing:border-box}.cc-status,.cc pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:300px;overflow:auto;margin:12px 0}.cc-error{color:#d34b3c}.cc label{cursor:pointer}'
         ].join('')),summary,main,feedback, row(button('Журнал', async () => show('Журнал',E('pre',{},document.createTextNode((await call('logs')) || 'Записей пока нет')),button('Назад',home))),
             button('Обновить статус',()=>location.reload())));
