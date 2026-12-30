@@ -2,13 +2,9 @@
 
 Set up the [Concord](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105) proxy core from LuCI on OpenWrt. This fork of [SSClash 4.7.1](https://github.com/zerolabnet/SSClash/tree/4ee3075) includes a first-run wizard and a local MetaCubeXD dashboard. Configure it in a browser on your phone or computer.
 
-**[Download Concord Clash](https://github.com/daniil5uvorov/concord-clash/releases/latest)** · [Standalone cores](https://github.com/daniil5uvorov/concord-openwrt/releases/latest) · [Screenshots](docs/screenshots.md) · [Test results](docs/verification.md)
+**[Quick install](#quick-install-over-ssh)** · [Setup wizard](#setup-wizard) · [Update from LuCI](#update-from-luci) · [All screenshots](docs/screenshots.md) · [Downloads](https://github.com/daniil5uvorov/concord-clash/releases/latest) · [Standalone cores](https://github.com/daniil5uvorov/concord-openwrt/releases/latest) · [Test results](docs/verification.md)
 
-## Update from LuCI
-
-From v0.1.9, open **Services → Concord Clash → Overview → Updates**. Select **Update all** to check and install available versions in one action. **Update app** and **Update core** work separately. **Check for updates** previews the versions without installing anything. Save your edits first. A running core briefly restarts when its binary changes.
-
-On v0.1.8 or earlier, install the new universal package once from **System → Software** or **System → Packages** using the [signed feed](docs/feed.md#first-run-and-updates). Reload LuCI after the upgrade. [See the update controls](docs/updates-mobile.png).
+![Concord Clash running in LuCI with the MetaCubeXD shortcut, active core and update controls](docs/overview.png)
 
 ## Quick install over SSH
 
@@ -18,7 +14,29 @@ Connect to your OpenWrt 24.10 or 25.12 router as root. The [installer](https://g
 wget -qO- https://raw.githubusercontent.com/daniil5uvorov/concord-clash/install-v2/install.sh | sh
 ```
 
-Open **Services → Concord Clash** in LuCI. Choose Popular and open the YAML editor. To test without redirecting LAN traffic, keep the example DIRECT profile, use local mode, start the service and open MetaCubeXD. This verifies the dashboard without connecting to a proxy server. See [first setup](#first-setup) to add your subscription.
+Open **Services → Concord Clash** in LuCI. Follow the [setup wizard](#setup-wizard) below or [install through the LuCI package manager](#install-with-the-luci-package-manager).
+
+## Setup wizard
+
+### 1. Choose a core
+
+The wizard detects the router architecture and available storage. Choose the [bundle](#choose-a-core) that supports your subscription. The wizard downloads a prebuilt core. Packages with a bundled core skip this step.
+
+![LuCI wizard showing Popular, Extended and Full with sizes for an ARM64 router](docs/wizard.png)
+
+### 2. Connect a subscription
+
+Paste your HTTPS Clash subscription link. Choose **Wi-Fi and wired devices** to route IPv4 traffic from connected devices, or leave **Router only** selected for a local proxy. Click **Check and start**.
+
+![LuCI wizard with the subscription field, device options and Check and start button](docs/subscription.png)
+
+To try the dashboard without a subscription, leave **Router only** selected, open **YAML editor** and start the example DIRECT profile. Open **MetaCubeXD** from Overview. This test sends traffic directly and leaves other devices on their current connection.
+
+## Update from LuCI
+
+From v0.1.9, open **Services → Concord Clash → Overview → Updates**. Select **Update all** to check and install available versions in one action. **Update app** and **Update core** work separately. **Check for updates** previews the versions without installing anything. Save your edits first. A running core briefly restarts when its binary changes.
+
+On v0.1.8 or earlier, install the new universal package once from **System → Software** or **System → Packages** using the [signed feed](docs/feed.md#first-run-and-updates). Reload LuCI after the upgrade. [See the update controls](docs/updates.png).
 
 ## Install with the LuCI package manager
 
@@ -44,11 +62,11 @@ If your router cannot reach GitHub, download a package with the exact `DISTRIB_A
 
 For a custom profile, open **YAML editor** instead. Remove `external-controller`, `external-ui`, `secret`, `allow-lan`, `mixed-port` and `tproxy-port` from imported YAML. The wizard sets these fields. The sample DIRECT profile sends traffic directly. **Stop** also disables automatic startup.
 
-The interface follows the LuCI page language and falls back to English for unsupported locales. Switch between English and Russian in the header. Each browser remembers its own choice. Expand **What do these options do?** in Settings for guidance. [See the mobile subscription step](docs/subscription-mobile.png).
+The interface follows the LuCI page language and falls back to English for unsupported locales. Switch between English and Russian in the header. Each browser remembers its own choice. Expand **What do these options do?** in Settings for guidance.
 
 ## Managing an existing profile
 
-After setup, open **Services → Concord Clash**. See the [list editor](docs/routing-lists.png), [desktop settings](docs/settings.png) and [mobile settings](docs/settings-mobile.png).
+After setup, open **Services → Concord Clash**. See the [list editor](docs/routing-lists.png), [settings](docs/settings.png) and [full screenshot gallery](docs/screenshots.md).
 
 - **Lists** creates local domain and IPv4/CIDR lists. Paste one entry per line or import a TXT file. `example.org` includes subdomains. Use `=example.org` for one exact host. Choose a proxy group, an individual outbound, DIRECT or REJECT. Use the MATCH selector for all other traffic. Put exceptions above broader lists.
 - **YAML** shows the same draft. Each local list gets a text file in `/opt/concord-clash/lst/`, a file provider in `rule-providers` and a matching `RULE-SET` in `rules`. The app copies the files into the runtime directory before loading Concord. Changing a route there updates the form. Disabling a list keeps its file and removes the active rule. To migrate v0.1.4 inline `cc-*` domain and IPv4 lists, open **Lists**, review them and click **Save and apply**. Existing keys and actions are retained. For backups, include both `profile.yaml` and `lst/`. Imported providers retain their sources. Edit complex rules and multi-route providers in YAML.
@@ -77,8 +95,6 @@ On ARM64 and x86-64, the wizard selects the uncompressed binary when there is en
 Open **Storage and UPX** and toggle **Use UPX compression** to override the choice. The sizes update immediately. Your choice stays in effect as you switch profiles until you click **Use automatic selection** or reload the page. An explicit choice is never silently replaced. ARMv7 and i686 only have UPX builds.
 
 Use **Change core** to change the format of an existing installation. Updating the LuCI package alone does not decompress the installed core.
-
-![Choosing a profile in LuCI](docs/wizard-mobile.png)
 
 ## Compatibility and storage
 
