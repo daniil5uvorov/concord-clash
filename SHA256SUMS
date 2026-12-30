@@ -3,9 +3,9 @@
 70a80c12fcb2222682c99003f467ee82713408d53f4854a6724bf490fedc7117  apk.pem
 0acb94a62e1153456446382e3cf3e12a069bd10811a851f7f812ca7423269217  opkg.pub
 500e36e34dc77d367fe4ba29af4938c0e00c2a0f76fd20b496db2d8e2396a896  concord-clash.list
-455b6a0cbefd091279f80de27e0736bd309ebbd9fcc9110de6fb7663ecd194bb  opkg/Packages
-3c9dd36da4cc76e48a47be0fff7e13237dd778196ad9321ca25f960d01f8983c  opkg/Packages.gz
-fa3f09f9983067bc4018fea6f398150f81feb12a80f6820a3e575f3be7b3da96  opkg/Packages.sig
+2e0beca2ae0286a61491412aff2bb713af77b62504ca6d77577380208226bc30  opkg/Packages
+45ed869baf29b6a766369b3cf2cea756f0691d86d3a322dcb97ccb98838986dc  opkg/Packages.gz
+50b1845fef40c70db0ededcc8fdf5996bb64d7a75bd470004c36b68a219b9c08  opkg/Packages.sig
 3535cc3234309a10881a7c98810a0cf1cedd690cf98a69f46b0c36f8d4ab1a3a  opkg/luci-app-concord-clash_0.1.1-r1_all.ipk
 79751a5fffed0182befb1438050f52c904995e73ae780eac60a27e102c0cbeb9  opkg/luci-app-concord-clash_0.1.2-r1_all.ipk
 35d7369632292e0113191e9ea09d63b2b10a143b7f4c9c0e8983b70722605810  opkg/luci-app-concord-clash_0.1.3-r1_all.ipk
@@ -15,8 +15,9 @@ cd16e39c78d58fb654145794be68c364714f53f9d5513b8792de9fc53a034392  opkg/luci-app-
 1240bca81a2dbe2e10f14793f3d9ea918f15d908222183eda26c9882d096d55e  opkg/luci-app-concord-clash_0.1.7-r1_all.ipk
 029fbf4c7ac61d44b399a1b68adf6a381a074ad5a0894390b5da66b49d1c488f  opkg/luci-app-concord-clash_0.1.8-r1_all.ipk
 db49fa0a792737a1e06fd0993bb655766dfb6f702cead424d82607c847fcf9f4  opkg/luci-app-concord-clash_0.1.9-r1_all.ipk
-ba04b3c3b6b9b1560be18078fba626704b1f9b008a673f0d007841c3c2de02a2  opkg/updates
-8d78a509216963ec913007f925c163fd53d3d35e15e1c86d0f5dbbb8a3dbd744  opkg/updates.sig
+a6882c1cbd33dc20e8c8af2a99dcaba0128016ea74683cf01831a9cfa81552c9  opkg/luci-app-concord-clash_0.2.0-r1_all.ipk
+d2296629596cacd51c102e02e21c3f9e0857f460d7a379bb40c5924f4e405d52  opkg/updates
+b6f721821538888f972091752ad56116df19c4bcaa582151a25c9676f1b0df66  opkg/updates.sig
 6712334792005bf6becce4350ecd6bc0295ba55d9af10394b0a2b424b2d0464a  apk/luci-app-concord-clash-0.1.1-r1.apk
 63c793f8ca060bed85975773ff2a68ca95f73bb680b363b6cf054f0ee7ded6e3  apk/luci-app-concord-clash-0.1.2-r1.apk
 26d329c26fbedca351b08bcbe91376e804ba17347b0b5420f636f9933986a77f  apk/luci-app-concord-clash-0.1.3-r1.apk
@@ -26,4 +27,5 @@ ba04b3c3b6b9b1560be18078fba626704b1f9b008a673f0d007841c3c2de02a2  opkg/updates
 e7e47147ef5b5ae44c93699c24073e243dc7bc2a32bf982e05ef5e00998511a3  apk/luci-app-concord-clash-0.1.7-r1.apk
 827ac9c032adccdacf6ae4eb79d655047ace09009e9a0ee183c762dd295e4562  apk/luci-app-concord-clash-0.1.8-r1.apk
 6220171426cda0303cb2aea1b5fe5cddbd245a814740cfe9b57fa0b47793fb5c  apk/luci-app-concord-clash-0.1.9-r1.apk
-3a423b053ac3393aec65680f212020616015d6eac444acd84aaf64ff6f500680  apk/packages.adb
+1b49ff1507755c2e6b20ee2b7b62ee0ab076a0787c279e72ac6f6ae8b2cd5325  apk/luci-app-concord-clash-0.2.0-r1.apk
+750f9d371df84ea0560bfcb2b1e52fbf1dd919f8a0bba38121e6f3ca1004ab04  apk/packages.adb

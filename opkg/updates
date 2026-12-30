@@ -1,4 +1,4 @@
-concord-clash-updates-v1 0.1.9-r1 db49fa0a792737a1e06fd0993bb655766dfb6f702cead424d82607c847fcf9f4
+concord-clash-updates-v1 0.2.0-r1 a6882c1cbd33dc20e8c8af2a99dcaba0128016ea74683cf01831a9cfa81552c9
 aarch64 anytls,hysteria2,naive,vless,wireguard raw 29366024 e3b4191c9a85723f91901cd3a246bb831280042e703a71362443539414426337 https://github.com/daniil5uvorov/concord-openwrt/releases/download/v0.1.3/concord-aarch64-popular-raw
 aarch64 anytls,hysteria2,naive,vless,wireguard upx 11553656 de085c66f96dfbe9f52a211116d904f5ccb45d623d28ca3d8edd6eaaee921e99 https://github.com/daniil5uvorov/concord-openwrt/releases/download/v0.1.3/concord-aarch64-popular-upx
 aarch64 anytls,hysteria2,masque,mieru,naive,openvpn,ss,tuic,vless,wireguard raw 30197480 4da8288b73c230477021731d8e47870d7b578341089ffe90b9e47d9b860d8a7d https://github.com/daniil5uvorov/concord-openwrt/releases/download/v0.1.3/concord-aarch64-extended-raw
