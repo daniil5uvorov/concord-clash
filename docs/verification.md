@@ -12,6 +12,23 @@ The review covered the application code in this repository. It included the LuCI
 
 We ran the Python suite on macOS and Linux, the JavaScript model tests, architecture, installer and upgrade scripts, and workflow checks. We reviewed ShellCheck and Ruff diagnostics. BusyBox shell extensions and cross-file variables need manual interpretation. The SSH script supplies the Python installer’s `request` variable in a validated header. On an OpenWrt 24.10.8 guest we simulated a package manager exit after removing the core, an expired setup session and a damaged UI archive in a temporary directory. We checked recovery and cleanup without changing the installed service.
 
+### Published package checks
+
+We matched the [v0.4.3 release](https://github.com/daniil5uvorov/concord-clash/releases/tag/v0.4.3) asset digests to the SHA-256 manifest, including 16 IPKs and 16 APKs. We downloaded and checked the universal IPK, source archive and notice, then verified the [signed update manifest](https://github.com/daniil5uvorov/concord-clash/tree/1ce27d06fe9587ede636cc27a770ca18260d33e1) with the bundled public key. The catalog matched the source tree.
+
+All three QEMU guests updated from 0.4.2-r1 to 0.4.3-r1 using **Update app** in LuCI. The table shows space after the update. The two x86 guests used 32 MiB disks and 128 MiB RAM. The ARM guest used a RAM filesystem and 384 MiB RAM.
+
+| OpenWrt | Package manager | Popular v0.1.3 | State | Free overlay |
+| --- | --- | --- | --- | --- |
+| 24.10.8 x86-64 | opkg | UPX | Setup wizard | 1,944 KiB |
+| 24.10.8 x86-64 | opkg | UPX | Running | 2,192 KiB |
+| 25.12.2 ARMv8 | apk | Raw | Running | RAM filesystem |
+
+- Both running guests retained the same profile, mode, build, dashboard secret and core hashes. HTTPS requests through the local proxy returned 200 using a DIRECT rule. This checks local service health. It does not measure a remote bridge connection.
+- All three reported the current version and no further updates. No kernel OOM kill was logged. On the setup guest the automatic browser reload failed once during LuCI initialization. Reopening the page worked. Four subsequent reloads with the update notification passed. If the page stays blank after upgrading, reload LuCI and check the installed version.
+- On x86-64 the wizard setup screen and all eight tabs of the configured application passed layout checks at 320, 390, 600, 768 and 1280 pixels in English and Russian.
+- On ARMv8 the same address test failed on 0.4.2 and passed on 0.4.3. A local node and a file provider shared an IP with different ports. Neither duplicate appeared as a valid exit for that IP. The sslip.io alias stayed selectable. The picker also excluded an equivalent domain with different capitalization and a trailing dot. We checked both languages at 320, 390 and 1440 pixels. The controller did not list a separate inline provider in this test.
+
 ## LuCI v0.4.2
 
 We compared the [release](https://github.com/daniil5uvorov/concord-clash/releases/tag/v0.4.2) with the SHA-256 manifest, including 16 IPKs and 16 APKs. We checked the [feed signature and catalog](https://github.com/daniil5uvorov/concord-clash/tree/06eb7419ab2bfc0cb9d1de91afa4460f07a2cfba). Both guests ran the published packages.
