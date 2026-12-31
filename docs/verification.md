@@ -2,6 +2,12 @@
 
 ## LuCI v0.3.0
 
+We checked [the release](https://github.com/daniil5uvorov/concord-clash/releases/tag/v0.3.0) against its SHA-256 manifest, including 16 IPKs and 16 APKs. We verified the [signed feed](https://github.com/daniil5uvorov/concord-clash/tree/e8f086f62c19d63eb9535171f2e5957fd41eb7b1) and upgraded from 0.2.1-r1 to 0.3.0-r1 using **Update app** on two virtual routers. Both kept the running core PID and identical profile, mode, bundle selection and dashboard secret digests.
+
+- **OpenWrt 24.10.8 x86-64, opkg.** The domain list digest matched. The direct and bridged requests both returned HTTP 200 after the upgrade, with the expected targets in the log.
+- **OpenWrt 25.12.2 ARM64, apk.** The package and index passed APK verification. The Russian update screen reported success. HTTPS via the router's local proxy returned HTTP 200.
+- During publication the CDN briefly served a previous manifest with a newer signature. Both routers rejected it. The standard update worked once the cache refreshed. Keep signature checks enabled and retry in a few minutes if this happens at release time.
+
 A disposable OpenWrt 24.10.8 x86-64 router running Popular connected to three ARM64 guests on an isolated QEMU network. The LuCI wizard provisioned two Debian 12 hosts and one Ubuntu Server 24.04 host. Moscow, Germany and Finland are labels for local guests.
 
 - All six ordered pairs passed the exact outbound HTTPS check with VLESS. A VLESS to Hysteria 2 bridge also passed.
