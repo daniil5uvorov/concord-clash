@@ -2,6 +2,13 @@
 
 ## LuCI v0.4.1
 
+We compared the [release](https://github.com/daniil5uvorov/concord-clash/releases/tag/v0.4.1) with its SHA-256 manifest, including 16 IPKs and 16 APKs, and verified the [signed feed](https://github.com/daniil5uvorov/concord-clash/tree/a83e9f9656cf0534cf29b2d1860ddd1ab61454f0). All three guests upgraded from the published 0.4.0-r1 to 0.4.1-r1 through **Update app**. Their installed helper and JavaScript hashes matched the release sources.
+
+- **OpenWrt 24.10.8 x86-64, opkg, Full UPX.** With 2,416 KiB free, the running guest restarted the service and retained the eight-bridge profile, bundle, key and core hashes. HTTPS through both subscription nodes returned 200. No OOM kills occurred during this boot.
+- **OpenWrt 24.10.8 x86-64, opkg, Popular UPX.** The guest without a profile stayed in the setup wizard with its core installed. We then staged the verified v0.1.1 binary and clicked **Update core** with 1,340 KiB free. The signed catalog checksum matched v0.1.3, the core stayed stopped and 3,336 KiB were free afterwards.
+- **OpenWrt 25.12.2 ARM64, apk, Popular uncompressed.** The PID stayed the same. Profile, key, bundle and core hashes matched. HTTPS through the local proxy returned 200.
+- **Provider availability.** Removing the entry node on a reverse bridge changed the controller delay check from HTTP 200 to 503. Restoring it returned 200 through the same two hops. On a cold boot with no network yet, requests failed until Concord fetched the feeds. The wizard and all eight tabs passed layout checks in both languages.
+
 On the running small router below, 0.4.0 underestimated memory released by stopping UPX and rejected a core upgrade before touching the installed binary. The patched updater paused Concord, rechecked available RAM, then upgraded Popular UPX from v0.1.1 to v0.1.3 through LuCI. Free space grew from 1,324 KiB to 3,320 KiB. The profile, key, bundle and expected v0.1.3 core checksums matched, the service resumed and HTTPS through the proxy returned 200. No OOM kills occurred on that guest.
 
 ## LuCI v0.4.0
