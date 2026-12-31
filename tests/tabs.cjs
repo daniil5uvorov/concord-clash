@@ -84,7 +84,7 @@ const assert=require('node:assert/strict');
                     assert.equal(await panel.locator('input[name=coverage]:checked').count(),1);
                     continue;
                 }
-                for (const id of ['home','settings','subscription','yaml','kernel','logs','lists']) {
+                for (const id of ['home','servers','settings','subscription','yaml','kernel','logs','lists']) {
                     await root.locator('[data-page='+id+']').click();
                     await root.locator('.cc-panel[data-tab='+id+']').waitFor();
                     if (id==='home') {

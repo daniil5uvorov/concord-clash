@@ -1,11 +1,12 @@
 # Concord Clash features
 
-Concord Clash runs on OpenWrt 24.10 and 25.12 with fw4. [Browse the wizard and all seven tabs](screenshots.md).
+Concord Clash runs on OpenWrt 24.10 and 25.12 with fw4. [Browse the wizard and all eight tabs](screenshots.md).
 
 | Area | Concord Clash implementation |
 | --- | --- |
 | Service and dashboard | Start, stop, automatic startup, health and architecture, bundled MetaCubeXD with a per-router secret, on-demand updates for the app and core. |
 | Your own VPS | [Set up Ubuntu Server or Debian](server.md), check the SSH host key, generate random ports and a Hysteria 2 hopping range, select the initial protocol, test the connection and restore a previous profile. |
+| Servers and bridges | [Add multiple named servers](server.md#servers-and-bridges), connect any pair with Concord `dialer-proxy`, extend a saved path, and use direct or bridged routes in lists and the default rule. |
 | Configuration | Subscription or Ace YAML editor. Save and restart, compatible live reload, chunked writes, validation and fallback to the previous profile on startup failure. |
 | Local lists | Create, edit, rename, delete, order, disable and route domain or IPv4 text files. Import TXT. The editor manages ordinary file providers under `./lst/`. Multi-rule mappings stay in YAML. |
 | Existing profiles | The form migrates v0.1.4 inline cc-* lists on save. Third-party inline and remote providers retain their original format. Supply referenced local files when copying a profile between routers. |

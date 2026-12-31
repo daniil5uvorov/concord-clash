@@ -88,6 +88,18 @@ commit_lists() {
     trap - EXIT
     rm -rf lst.prev
 }
+verify_route() {
+    # Probe the exact outbound. A normal mixed-port request could follow MATCH or DIRECT.
+    if [ -n "$1" ]; then
+        case "$1" in *[!0-9A-F%]*) return 1;; esac
+        [ "${#1}" -le 2400 ] && echo "$1" | grep -Eq '^(%[0-9A-F]{2})+$' || return 1
+        curl -gfsS --noproxy '*' -m 20 -H "Authorization: Bearer $(cat secret)" \
+            "http://$(cat "$home/ready"):9090/proxies/$1/delay?timeout=16000&url=https%3A%2F%2Fexample.org%2F" \
+            2>/dev/null | jsonfilter -e '@.delay' 2>/dev/null | grep -Eq '^[1-9][0-9]*$'
+    else
+        curl -fsS --noproxy '' --proxy http://127.0.0.1:7890 -m 18 -o /dev/null https://example.org/ 2>/dev/null
+    fi
+}
 apply() {
     case "$1" in lan|local|mixed|tun) ;; *) fail "Неверный режим" ;; esac
     [ -s profile.tmp ] && [ -x "$core" ] || fail "Требуются профиль и ядро"
@@ -135,8 +147,8 @@ apply() {
     chmod 600 profile.yaml
     echo "$1" > mode
     note "Запускаю Concord"
-    if wait_start && { [ "${2:-}" != server ] || curl -fsS --noproxy '' --proxy http://127.0.0.1:7890 -m 18 -o /dev/null https://example.org/ 2>/dev/null; }; then
-        if [ "${2:-}" = server ] && [ -s "$home/previous" ]; then
+    if wait_start && { [ "${2:-}" != server ] || verify_route "${3:-}"; }; then
+        if { [ "${2:-}" = server ] || [ "${2:-}" = remove ]; } && [ -s "$home/previous" ]; then
             cp "$home/previous" "$home/before-server.yaml"
             cp "$home/previous.mode" "$home/before-server.mode"
         fi
@@ -235,10 +247,11 @@ run() {
             esac ;;
         server-apply)
             [ "$(awk 'NR==1 {print $1}' build)" = "$3" ] || fail CC_BUNDLE
-            apply "$2" server
+            apply "$2" server "${5:-}"
             if [ -n "${4:-}" ] && [ "$(cat "$home/server/id" 2>/dev/null)" = "$4" ]; then
                 rm -f "$home/server/done"
             fi ;;
+        server-remove) apply "$2" remove ;;
         server-restore)
             [ -s "$home/before-server.yaml" ] && [ -s "$home/before-server.mode" ] || fail CC_EXPIRED
             cp "$home/before-server.yaml" profile.tmp

@@ -14,13 +14,19 @@ Select a bundle that covers your subscription. The wizard detects the router arc
 
 ## Own server
 
-Choose [Set up your VPS](server.md) on the subscription step or Overview. The screenshot uses a local test VM with forwarded ports.
+Choose [Set up your VPS](server.md) on the subscription step or Overview. The screenshot uses a local test VM on an isolated network.
 
 [![Server setup](server.png)](server-mobile.png)
 
-After **Install server**, open the generated ports at your hosting provider. Select **Connect** to verify HTTPS through the selected node. The figures below belong to the test guest. Select either screenshot to see its mobile layout.
+After **Install server**, open the generated ports at your hosting provider. Select **Connect** for the first server or **Test and add** to verify HTTPS through the selected node. The figures below belong to the test guest. Select either screenshot to see its mobile layout.
 
 [![Generated ports and first connection](ports.png)](ports-mobile.png)
+
+## Servers and bridges
+
+Add named hosts under **Servers**, then choose the dialer and exit. [Use a saved bridge as the next dialer](server.md#servers-and-bridges) to build a longer route. Select the screenshot for the mobile layout.
+
+[![Servers and bridges](servers.png)](servers-mobile.png)
 
 ## Overview and updates
 
@@ -38,6 +44,7 @@ Use **Check for updates** to preview a release. **Update all** runs the check an
 | VPS ports | [Connect](ports.png) | [Connect](ports-mobile.png) |
 | Overview | [Installed versions](overview.png) | [Installed versions](overview-mobile.png) |
 | Updates | [Version preview](updates.png) | [Version preview](updates-mobile.png) |
+| Servers | [Direct and bridged routes](servers.png) | [Direct and bridged routes](servers-mobile.png) |
 | Lists | [Edit a domain list](routing-lists.png) | [Edit a domain list](routing-lists-mobile.png) |
 | Settings | [Traffic, service and logging](settings.png) | [Traffic, service and logging](settings-mobile.png) |
 | Subscription | [Replace a saved URL](profile.png) | [Replace a saved URL](profile-mobile.png) |

@@ -523,7 +523,7 @@ return view.extend({
                             'server-tools':tr('Installing SSH tools…','Установка компонентов SSH…'),
                             'server-prepare':tr('Checking the SSH host key…','Проверка ключа SSH…'),
                             'server-deploy':tr('Checking the VPS, downloading and starting Concord…','Проверка VPS, загрузка и запуск Concord…'),
-                            'server-apply':tr('Checking HTTPS through the new server…','Проверка HTTPS через новый сервер…')
+                            'server-apply':tr('Checking HTTPS through the selected route…','Проверка HTTPS по выбранному маршруту…')
                         };
                         notify(stage[args[0]]||detail); continue;
                     }
@@ -535,7 +535,12 @@ return view.extend({
                     if (['apply','reload'].includes(args[0]) && detail && detail !== '{"warnings":[]}') {
                         ui.showModal(tr('Profile applied','Профиль применён'), [E('pre', {style:'white-space:pre-wrap'}, document.createTextNode(detail)),
                             button(tr('Continue','Продолжить'), () => location.reload(), true)]);
-                    } else location.reload();
+                    } else {
+                        if (args[0]==='server-apply'||args[0]==='server-remove') {
+                            try { sessionStorage.setItem('concord-clash.servers','1'); } catch (_) {}
+                        }
+                        location.reload();
+                    }
                     return;
                 }
             } finally { root.inert = false; }
@@ -557,7 +562,7 @@ return view.extend({
             nav.replaceChildren();
             nav.setAttribute('aria-label',tr('Concord Clash sections','Разделы Concord Clash'));
             if (profile && info.installed) {
-                const labels={home:tr('Overview','Обзор'),lists:tr('Lists','Списки'),settings:tr('Settings','Настройки'),
+                const labels={home:tr('Overview','Обзор'),servers:tr('Servers','Серверы'),lists:tr('Lists','Списки'),settings:tr('Settings','Настройки'),
                     subscription:tr('Subscription','Подписка'),yaml:'YAML',kernel:tr('Core','Ядро'),logs:tr('Log','Журнал')};
                 for (const [id,label] of Object.entries(labels)) {
                     const b=button(label,()=>navigate(id));
@@ -1066,21 +1071,34 @@ return view.extend({
             await tick();
         }
         let pageVersion=0;
-        async function openServer() {
+        async function serverRoutes(){
             if (dirty) throw new Error(tr('Save or discard your draft first.','Сначала сохраните или отмените изменения.'));
+            if (!window.CCYaml) await loadScript('/luci-static/resources/view/concord-clash/yaml.js');
+            if (!window.CCRoutes) await loadScript('/luci-static/resources/view/concord-clash/routes.js?v=1');
+            return window.CCRoutes(profile,tr);
+        }
+        async function applyRoute({text,target},scope=mode.trim(),token='-') {
+            if (await readProfile()!==profile) throw new Error(tr('Profile changed. Reload the page.','Профиль изменился. Обновите страницу.'));
+            if (!profile && scope!=='local' && !window.confirm(tr('Apply to Wi-Fi and wired devices?','Применить для Wi-Fi и LAN?'))) return;
+            await writeProfile(text);
+            if (!target) return action('server-remove',scope);
+            const encoded=Array.from(new TextEncoder().encode(target),b=>'%'+b.toString(16).padStart(2,'0').toUpperCase()).join('');
+            try { await action('server-apply',scope,active,token,encoded); }
+            catch(e) {
+                if (e.message.startsWith('CC_VERIFY')) throw new Error(tr('The new route failed its HTTPS test. The previous profile was restored. Check the ports and both protocols.',
+                    'Новый маршрут не прошёл проверку HTTPS. Предыдущий профиль восстановлен. Проверьте порты и протоколы.'));
+                throw e;
+            }
+        }
+        async function openServer() {
             const version=++pageVersion;
-            if (!window.CCServer) await loadScript('/luci-static/resources/view/concord-clash/server.js?v=2');
+            const routes=await serverRoutes();
+            if (!window.CCServer) await loadScript('/luci-static/resources/view/concord-clash/server.js?v=3');
             if (version!==pageVersion) return;
-            const from=tab==='server'?(profile?'home':'subscription'):tab;
+            const from=tab==='server'?(profile?'servers':'subscription'):tab;
             tab='server';
             flush=()=>{};
-            const apply=async (text,scope,token)=>{
-                if (await readProfile()!==profile) throw new Error(tr('Profile changed. Reload the page.','Профиль изменился. Обновите страницу.'));
-                if (scope!=='local' && !window.confirm(tr('Apply to Wi-Fi and wired devices?','Применить для Wi-Fi и LAN?'))) return;
-                await writeProfile(text);
-                await action('server-apply',scope,active,token);
-            };
-            await window.CCServer({E,tr,call,action,show:(...args)=>{if(version===pageVersion) show(...args);},field,row,para,more,select,toggle,button,active,profile,mode,apply,
+            await window.CCServer({E,tr,call,action,show:(...args)=>{if(version===pageVersion) show(...args);},field,row,para,more,select,toggle,button,active,profile,mode,apply:applyRoute,routes,
                 reopen:openServer,writeSecret:text=>fs.write('/tmp/concord-clash/server-input',text,384),
                 back:()=>navigate(from)});
         }
@@ -1088,6 +1106,7 @@ return view.extend({
         async function navigate(id, pendingLink) {
             if (pendingLink===undefined) flush();
             const version=++pageVersion;
+            const routes=id==='servers'?await serverRoutes():null;
             const m=['lists','settings','subscription'].includes(id) && draft ? await modelForDraft() : null;
             if (version!==pageVersion) return;
             if (!m && ['lists','settings'].includes(id)) throw new Error(tr('Paste a YAML profile or discard your changes.','Вставьте YAML или отмените изменения.'));
@@ -1099,6 +1118,7 @@ return view.extend({
             }
             flush=()=>{};
             const original=draft;
+            if (id==='servers') return window.CCServerList({E,tr,show,field,row,para,more,select,button,routes,openServer,apply:applyRoute});
             if (id==='home') return home();
             if (id==='kernel') return chooseCore();
             if (id==='logs') return journal();
@@ -1247,7 +1267,7 @@ return view.extend({
                     'Прокси 127.0.0.1:7890 доступен программам на роутере. Чтобы подключить устройства Wi-Fi, выберите LAN в настройках.'):
                     tr('Choose a server in MetaCubeXD. Use Lists to send selected sites directly, through a proxy or to block them.',
                         'Выберите сервер в MetaCubeXD. В списках можно направить отдельные сайты через прокси, открыть напрямую или заблокировать.')),
-                row(...actions,button(tr('Lists and routes','Списки и маршруты'),()=>navigate('lists')),serverButton()),
+                row(...actions,button(tr('Lists and routes','Списки и маршруты'),()=>navigate('lists')),serverButton(),button(tr('Servers and bridges','Серверы и мосты'),()=>navigate('servers'))),
                 E('dl',{class:'cc-facts'},[
                     fact(tr('Core','Ядро'),(current?.[0]||'Concord')+' · '+formatName(installedFormat)+' · '+mib(info.size)),
                     fact(tr('Start on boot','Автозапуск'),info.boot?tr('On','Включён'):tr('Off','Выключен')),
@@ -1259,7 +1279,7 @@ return view.extend({
                 if (currentPage!==pageVersion || !JSON.parse(reply).backup) return;
                 main.append(row(button(tr('Restore previous profile','Вернуть предыдущий профиль'),()=>{
                     if (dirty) throw new Error(tr('Save or discard your draft first.','Сначала сохраните или отмените изменения.'));
-                    if (window.confirm(tr('Replace this profile with the one saved before VPS setup?', 'Заменить текущий профиль сохранённым до настройки VPS?'))) return action('server-restore');
+                    if (window.confirm(tr('Restore the profile from before the last server or route change?', 'Вернуть профиль до последнего изменения сервера или маршрута?'))) return action('server-restore');
                 })));
             }).catch(()=>{});
         }
@@ -1424,6 +1444,10 @@ return view.extend({
             .cc .cc-list .cc-path {font:12px/1.5 monospace; overflow-wrap:anywhere; opacity:.75}
             .cc .cc-filters {display:grid; grid-template-columns:minmax(0,2fr) minmax(0,1fr); gap:10px}
             .cc .cc-log {max-height:min(55vh,560px); box-sizing:border-box; margin:0; min-height:10em; width:100%; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word}
+            .cc .cc-endpoint {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+                border:1px solid #8795a450;border-radius:8px;padding:12px 14px}
+            .cc .cc-endpoint > div {flex:1 1 190px;overflow-wrap:anywhere;min-width:0}
+            .cc .cc-endpoint p {margin-top:4px}
             .cc .cc-ports {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:4px 16px}
             .cc .cc-ports > div {display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;padding:6px 0;border-bottom:1px solid var(--cc-line,#8884)}
             .cc .cc-ports code {white-space:nowrap;font-size:12px}
@@ -1436,7 +1460,6 @@ return view.extend({
                 .cc .cc-head span {grid-column:1/-1; justify-self:start; padding:4px 10px; font-size:.94em}
                 .cc .cc-nav {display:grid; grid-template-columns:repeat(12,minmax(0,1fr)); gap:0}
                 .cc .cc-nav .cc-tab {grid-column:span 3; min-width:0; min-height:44px; padding:10px 1px; white-space:normal; overflow-wrap:anywhere}
-                .cc .cc-nav .cc-tab:nth-child(n+5) {grid-column:span 4}
                 .cc .cc-row .btn {flex:1 1 auto; min-height:42px}
                 .cc .cc-panel .cc-row .cc-pending {flex-basis:100%}
                 .cc .cc-list-head {grid-template-columns:minmax(0,1fr) auto; gap:8px}
@@ -1473,6 +1496,10 @@ return view.extend({
         } else {
             home();
             try {
+                if (sessionStorage.getItem('concord-clash.servers')) {
+                    sessionStorage.removeItem('concord-clash.servers');
+                    if (profile) navigate('servers').catch(e=>notify(e.message,true));
+                }
                 const result=sessionStorage.getItem('concord-clash.updated');
                 sessionStorage.removeItem('concord-clash.updated');
                 if (result) {

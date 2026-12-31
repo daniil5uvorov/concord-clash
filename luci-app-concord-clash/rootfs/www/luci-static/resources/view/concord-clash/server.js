@@ -36,14 +36,6 @@ function serverNodes(bundle, host, domain, access) {
     });
 }
 
-function serverProfile(nodes, selected) {
-    const names=nodes.map(n=>n.name);
-    if (!names.includes(selected)) throw new Error('CC_BUNDLE');
-    return ['# Concord Clash server','mode: rule','log-level: info','ipv6: false','proxies:',
-        ...nodes.map(node=>'  - '+JSON.stringify(node)), 'proxy-groups:','  - name: Proxy','    type: select',
-        '    proxies: '+JSON.stringify([selected,...names.filter(n=>n!==selected)]),'rules:','  - MATCH,Proxy',''].join('\n');
-}
-
 // A timeout can mean the router started the SSH job but its reply never
 // reached the browser. Only repeat the session-bound read, never the SSH job.
 async function deployServer(action,call,token,auth,domain,bundle) {
@@ -66,7 +58,7 @@ async function deployServer(action,call,token,auth,domain,bundle) {
     throw failure||new Error('CC_EXPIRED');
 }
 
-window.CCServer=async function({E,tr,call,action,show,field,row,para,more,select,toggle,button,active,profile,mode,reopen,writeSecret,apply,back}) {
+window.CCServer=async function({E,tr,call,action,show,field,row,para,more,select,toggle,button,active,profile,mode,reopen,writeSecret,apply,back,routes}) {
     const count=serverCount(active);
     if (!count) throw new Error(tr('Install a managed core first.','Сначала установите ядро из каталога.'));
     const status=JSON.parse(await call('server-status'));
@@ -101,6 +93,7 @@ window.CCServer=async function({E,tr,call,action,show,field,row,para,more,select
         row(button(tr('Install SSH tools','Установить компоненты SSH'),run(async()=>{await action('server-tools');await reopen();}),true),cancel()));
     const input=(value,hint='')=>E('input',{type:'text',value,placeholder:hint,autocomplete:'off',spellcheck:'false',autocapitalize:'none'});
     const host=input('','203.0.113.10'), port=input('22'), user=input('root'), domain=input('',tr('Automatic','Автоматически'));
+    const label=input('',tr('Germany','Германия'));
     const text=tr('Server IPv4 or hostname','IPv4 или адрес сервера');
     const authBox=E('div',{class:'cc-stack'}), ports=E('div',{class:'cc-ports'});
     const grid=(...items)=>E('div',{class:'cc-grid'},items);
@@ -108,21 +101,25 @@ window.CCServer=async function({E,tr,call,action,show,field,row,para,more,select
     let primary=0, capture=mode.trim()==='local'||!profile?'local':'lan';
     const protocol=select(serverNames.slice(0,count).map((v,i)=>[String(i),v]),'0',v=>{primary=Number(v);});
     const coverage=select([['local',tr('Router only','Только роутер')],['lan',tr('Wi-Fi and wired devices','Устройства Wi-Fi и LAN')]],capture,v=>{capture=v;});
+    const choices=()=>grid(field(profile?tr('Protocol to test','Протокол для проверки'):tr('First connection','Первое подключение'),protocol),
+        profile?para(tr('Your existing servers, rules and device settings will stay in place.','Существующие серверы, правила и настройки устройств сохранятся.')):field(tr('Devices','Устройства'),coverage));
     function reset(){
         authBox.replaceChildren();
         const h=host.value.trim();
         domain.placeholder=/^[0-9.]+$/.test(h)?h.replace(/\./g,'-')+'.sslip.io':h||tr('Automatic','Автоматически');
     }
-    for (const el of [host,port,user,domain]) el.oninput=reset;
+    for (const el of [host,port,user,domain,label]) el.oninput=reset;
     reset();
     const settings=E('div',{class:'cc-settings'},[
-        field(text,host),grid(field(tr('SSH user','Пользователь SSH'),user),field(tr('SSH port','Порт SSH'),port)),
+        grid(field(tr('Server name','Название сервера'),label),field(text,host)),grid(field(tr('SSH user','Пользователь SSH'),user),field(tr('SSH port','Порт SSH'),port)),
+        para(tr('Use a name such as Germany or Moscow. Leave it empty to use the address. To refresh a saved server, enter its existing name and address.',
+            'Назовите сервер, например «Германия» или «Москва». Без имени используем адрес. Для обновления укажите сохранённые имя и адрес.')),
         field(tr('TLS name (SNI)','Имя TLS (SNI)'),domain),
         para(tr('Leave blank to use the server hostname or an IP-based sslip.io name. For your own domain, set a single DNS A record to this IPv4 without a CDN. The server checks DNS and generates a pinned certificate.',
         'По умолчанию используется адрес сервера или имя sslip.io на основе IP. Для своего домена создайте одну A-запись на IPv4 сервера без CDN. Мастер проверит DNS и создаст сертификат с проверкой отпечатка.')),
         para(tr('The VPS will choose free random ports. Hysteria 2 will switch between 32 UDP ports every 10–20 seconds. The installer adds one iptables redirect for this range. You will see which ports to allow before connecting.',
             'VPS выберет случайные свободные порты. Hysteria 2 будет менять порт каждые 10–20 секунд в диапазоне из 32 UDP-портов. Мастер добавит одно правило перенаправления iptables и покажет, какие порты открыть перед подключением.')),
-        grid(field(tr('First connection','Первое подключение'),protocol),field(tr('Devices','Устройства'),coverage))
+        choices()
     ]);
     show(title,req,para(active[0].toUpperCase()+active.slice(1)+' · '+tr('Only protocols supported by both the installed bundle and the server are configured.','Настроятся только протоколы, которые поддерживают и установленный набор, и сервер.')),
         settings,row(submit,cancel()),authBox);
@@ -131,6 +128,10 @@ window.CCServer=async function({E,tr,call,action,show,field,row,para,more,select
         const h=host.value.trim(), u=user.value.trim(), d=(domain.value.trim()||domain.placeholder).toLowerCase();
         if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$/.test(h)||!/^[a-z_][a-z0-9_-]{0,30}$/.test(u)||
             !/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,63}$/.test(d)) throw new Error('CC_ADDRESS');
+        const name=label.value.trim()||h;
+        const existing=routes.checkLabel(name,h);
+        if (existing&&!window.confirm(tr('Refresh this server and its bridges with the credentials from the VPS?',
+            'Обновить данные подключения к этому серверу и связанным мостам с VPS?'))) return;
         const {token,pub,fingerprint}=await action('server-prepare',h,port.value.trim(),u);
         if (!/^[a-f0-9]{32}$/.test(token)||!/^ssh-ed25519 [a-zA-Z0-9+/=]+ cc-[a-f0-9]{32}$/.test(pub)) throw new Error('CC_SERVER');
         let verified=false,auth='temporary';
@@ -169,15 +170,13 @@ window.CCServer=async function({E,tr,call,action,show,field,row,para,more,select
             const transport=['TCP','UDP','TCP','TCP/UDP','UDP','TCP','TCP','TCP','TCP'];
             ports.replaceChildren(...nodes.map((node,i)=>E('div',{},[
                 E('span',{},serverNames[i]),E('code',{},(node.ports||node.port)+' '+transport[i])])));
-            const connect=button(tr('Connect','Подключить'),run(async()=>{
-                if (profile&&!window.confirm(tr('Replace the current profile, rules and network settings? You can restore them until reboot.',
-                    'Заменить текущий профиль с правилами и сетевыми параметрами? До перезагрузки его можно вернуть.'))) return;
-                await apply(serverProfile(nodes,nodes[primary].name),capture,token);
+            const connect=button(profile?tr('Test and add','Проверить и добавить'):tr('Connect','Подключить'),run(async()=>{
+                await apply(routes.add(name,nodes,primary),profile?mode.trim():capture,token);
             }),true);
-            show(tr('Connect to your VPS','Подключиться к VPS'),para(h+' · '+d),
-                para(tr('Server ready. Allow these ports in the provider firewall and on the VPS. For Hysteria 2 allow the full UDP range at the provider and its first port on the VPS after redirection. Then click Connect.',
-                'Сервер готов. Разрешите входящие порты в панели хостинга и на VPS. Для Hysteria 2 откройте у хостера весь диапазон UDP, на VPS после перенаправления достаточно первого порта. Затем нажмите «Подключить».')),
-                ports,E('div',{class:'cc-settings'},[grid(field(tr('First connection','Первое подключение'),protocol),field(tr('Devices','Устройства'),coverage))]),
+            show(name,para(h+' · '+d),
+                para(tr('Server ready. Allow these ports in the provider firewall and on the VPS. For Hysteria 2 allow the full UDP range at the provider and its first port on the VPS after redirection. Continue to test the connection.',
+                'Сервер готов. Разрешите входящие порты в панели хостинга и на VPS. Для Hysteria 2 откройте у хостера весь диапазон UDP, на VPS после перенаправления достаточно первого порта. Продолжите для проверки подключения.')),
+                ports,E('div',{class:'cc-settings'},[choices()]),
                 row(connect,cancel()));
             ports.scrollIntoView({block:'start'});
         }),true);

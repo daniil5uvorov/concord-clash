@@ -161,8 +161,8 @@ assert.equal(english.profileModel(customNames).fallback,'Москва');
 // Build profiles only from bounded, typed fields returned by our VPS installer.
 {
     const source=fs.readFileSync('luci-app-concord-clash/rootfs/www/luci-static/resources/view/concord-clash/server.js','utf8');
-    const {serverNodes,serverProfile}=Function(source.split('window.CCServer')[0].split('(() => {')[1]+
-        ';return {serverNodes,serverProfile}')();
+    const {serverNodes}=Function(source.split('window.CCServer')[0].split('(() => {')[1]+
+        ';return {serverNodes}')();
     const id='00000000-0000-4000-8000-000000000001';
     const access={ports:[35000,12000,6123,27321,3987,19000,39111,30000,31900],
         uuid:id,vmid:id,public:'x'.repeat(43),short:'a'.repeat(16),path:'b'.repeat(24),
@@ -180,8 +180,7 @@ assert.equal(english.profileModel(customNames).fallback,'Москва');
         assert.equal(result[0].network,'xhttp');
         assert.equal(result[0]['reality-opts']['public-key'],access.public);
         assert.equal(result.filter(n=>n.ports).length,1);
-        assert.doesNotMatch(serverProfile(result,result[1].name),/invalid server YAML/);
-        assert.throws(()=>serverProfile(result,'unknown'));
+        assert.doesNotMatch(JSON.stringify(result),/invalid server YAML/);
     }
     for (const ports of [[1,2345,3456],[9000,65510,7800],[4321,7890,7902],[6000,7000,6000],
         ['1111',2222,3333],[1234],null]) assert.throws(()=>nodes('popular',{ports}));
@@ -212,3 +211,80 @@ assert.equal(english.profileModel(customNames).fallback,'Москва');
     assert.equal(reads,3);
     await assert.rejects(deploy(async()=>{throw Error('CC_AUTH');},async()=>{throw Error('CC_EXPIRED');},'expired'),/CC_AUTH/);
 })().catch(err=>{console.error(err);process.exitCode=1;});
+
+{
+    const code=fs.readFileSync('luci-app-concord-clash/rootfs/www/luci-static/resources/view/concord-clash/routes.js','utf8');
+    const api={};
+    Function('window','CCYaml',code)(api,CCYaml);
+    const routes=api.CCRoutes;
+    const node=(host,type)=>({name:'VPS-'+type,server:host,port:3456,type,password:'testing'});
+    const de=[node('192.0.2.1','anytls'),node('192.0.2.1','hysteria2')];
+    const ru=[node('192.0.2.2','anytls')];
+    const germany=routes('').add('Germany',de,0);
+    const both=routes(germany.text).add('Москва',ru,0);
+    const inventory=routes(both.text);
+    assert.equal(inventory.servers.length,2);
+    assert.equal(inventory.direct.length,3);
+    const bridge=inventory.bridge(both.target,germany.target);
+    const content=CCYaml.parse(bridge.text);
+    const chain=content.proxies.find(p=>p.name===bridge.target);
+    assert.equal(chain['dialer-proxy'],both.target);
+    assert.equal(chain.server,de[0].server);
+    assert.equal(content.proxies[0]['dialer-proxy'],undefined);
+    assert.deepEqual(content['proxy-groups'][0].proxies,[germany.target,'Germany · hysteria2',both.target,bridge.target]);
+    assert.deepEqual(content.rules,['MATCH,Proxy']);
+    assert.throws(()=>routes(bridge.text).bridge(both.target,germany.target));
+    assert.throws(()=>routes(bridge.text).bridge(bridge.target,germany.target));
+    assert.throws(()=>routes(both.text).bridge(germany.target,'Germany · hysteria2'));
+    assert.throws(()=>routes(both.text).add('Germany',ru,0));
+    assert.throws(()=>routes(both.text).add('other',de,0));
+    assert.throws(()=>routes(bridge.text).removeServer('Москва'));
+    const three=routes(bridge.text).add('Finland',[node('192.0.2.3','anytls')],0);
+    const all=[both.target,germany.target,three.target];
+    let mesh=three.text;
+    for (const a of all) for (const b of all) {
+        if (a===b || (a===both.target && b===germany.target)) continue;
+        mesh=routes(mesh).bridge(a,b).text;
+    }
+    assert.equal(routes(mesh).bridges.length,6);
+    assert.deepEqual(routes(mesh).exits(bridge.target),[three.target]);
+    const long=routes(mesh).bridge(bridge.target,three.target);
+    const path=CCYaml.parse(long.text).proxies;
+    assert.equal(path.find(n=>n.name===long.target)['dialer-proxy'],bridge.target);
+    assert.equal(path.find(n=>n.name===three.target)['dialer-proxy'],undefined);
+    assert.deepEqual(routes(long.text).exits(long.target),[]);
+    assert.throws(()=>routes(long.text).bridge(long.target,both.target));
+    assert.throws(()=>routes(long.text).removeBridge(bridge.target));
+    assert.throws(()=>routes(long.text).removeServer('Finland'));
+    assert.equal(routes(routes(long.text).removeBridge(long.target).text).bridges.length,6);
+    assert.equal(routes(profileModel(long.text).serialize()).bridges.length,7);
+    const changed=routes(long.text).add('Finland',[{...node('192.0.2.3','anytls'),port:8888}],0);
+    assert.equal(CCYaml.parse(changed.text).proxies.find(n=>n.name===long.target).port,8888);
+    const cyclic=long.text.replace(JSON.stringify({entry:bridge.target,exit:three.target,name:long.target}),
+        JSON.stringify({entry:long.target,exit:three.target,name:long.target})).replace('dialer-proxy: '+bridge.target,'dialer-proxy: '+long.target);
+    assert.throws(()=>routes(cyclic));
+    const direct=routes(bridge.text).removeBridge(bridge.target);
+    assert.equal(routes(direct.text).removeServer('Москва').text.includes('192.0.2.2'),false);
+    const renewed=routes(bridge.text).add('Germany',de.map(n=>({...n,port:n.port+1})),0);
+    const fresh=CCYaml.parse(renewed.text).proxies;
+    assert.equal(fresh.length,4);
+    assert.equal(fresh[3].port,de[0].port+1);
+    assert.equal(fresh[3]['dialer-proxy'],both.target);
+    assert.equal(routes(bridge.text).use(bridge.target).target,bridge.target);
+    const withRule=bridge.text.replace('MATCH,Proxy','MATCH,'+bridge.target);
+    assert.throws(()=>routes(withRule).removeBridge(bridge.target));
+    const sub=routes('# cc-autostart: off\n'+original).add('DE',de,1);
+    const form=profileModel(sub.text);
+    assert.equal(form.url,'https://x.net/proxies?token=ABC');
+    assert.equal(form.settings.boot,false);
+    assert.deepEqual(CCYaml.parse(sub.text)['proxy-groups'][0],CCYaml.parse(original)['proxy-groups'][0]);
+    assert.equal(form.fallback,'Proxy');
+    const chosen=routes(sub.text).use(sub.target);
+    assert(routes(chosen.text).choices.includes('Proxy'));
+    assert(form.targets.includes(sub.target));
+    assert.equal(routes(form.serialize()).servers[0].label,'DE');
+    const legacy='# Concord Clash server\n'+CCYaml.stringify({proxies:de,'proxy-groups':[{name:'Proxy',type:'select',proxies:de.map(n=>n.name)}],rules:['MATCH,Proxy']});
+    const migrated=routes(legacy).add('Москва',ru,0);
+    assert.equal(routes(migrated.text).servers.length,2);
+    assert.equal(CCYaml.parse(migrated.text).proxies[0].name,'VPS-anytls');
+}

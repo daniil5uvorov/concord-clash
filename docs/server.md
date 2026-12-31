@@ -13,14 +13,40 @@ Open **Services → Concord Clash → Set up your VPS** from Overview or the sec
 
 ## Connect by IP or name
 
-1. Enter the server IPv4 or hostname, SSH username and port. Leave **TLS name (SNI)** blank to use the hostname or, for IPv4, a name such as `203-0-113-10.sslip.io`. The client still connects to the address you entered. The VPS checks the name against its IPv4 DNS answer. The example uses a documentation address.
+1. Give the server a unique name, such as **Germany**. An empty name defaults to the address. Enter the server IPv4 or hostname, SSH username and port. Leave **TLS name (SNI)** blank to use the hostname or, for IPv4, a name such as `203-0-113-10.sslip.io`. The client still connects to the address you entered. The VPS checks the name against its IPv4 DNS answer. The example uses a documentation address.
 2. To use your domain instead, create one DNS A record pointing directly to the server IPv4. Disable CDN proxying for that record. Wait for the record to resolve and enter the name without a URL scheme. Use this option if the resolver blocks sslip.io or you prefer to avoid that third-party DNS service.
 3. Make sure you can edit the provider firewall. The installer chooses random ports and sets up one UDP redirect for Hysteria 2. You control which ports accept incoming traffic.
-4. Choose the initial protocol and devices. **Router only** provides a local proxy for testing. **Wi-Fi and wired devices** enables LAN IPv4 capture via TPROXY.
+4. Choose the protocol to test. On first setup, also choose the devices. **Router only** provides a local proxy for testing. **Wi-Fi and wired devices** enables LAN IPv4 capture via TPROXY.
 5. Press **Check SSH host**. In the provider console run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. Compare the complete SHA256 fingerprint. Stop on any mismatch.
 6. For one-time access, copy the displayed command into the server console as the selected user. It authorizes a restricted temporary SSH key, expires after 15 minutes and removes the entry on use. With HTTPS LuCI, you can instead supply an SSH password or an unencrypted private key if your server accepts it. The SSH session uses the host key you checked. Credentials are staged in the router's private RAM directory for the operation.
 7. Click **Install server**. Check the generated ports on the next screen. Allow the ports for your chosen protocols in the provider firewall and on the server. Keep SSH available. For Hysteria 2 see the instructions below.
-8. Click **Connect**. Confirm profile replacement if prompted. The router requests `https://example.org/` through the selected node. Check **Log** for the selected route. Choose other nodes under **Proxy** in MetaCubeXD. The generated profile is in **YAML** and contains access secrets.
+8. Click **Connect** for a new profile or **Test and add** to append to an existing one. The router requests `https://example.org/` through the selected node. The generated profile is visible in **YAML** and contains access secrets.
+
+## Servers and bridges
+
+Open **Servers → Add VPS** and repeat the wizard for each host. Adding a host keeps existing rules, lists, subscriptions and device settings. Older wizard profiles keep their original `VPS-*` names. To refresh credentials, enter the same name and address with the original bundle and TLS name. Confirm the refresh to update the server and the routes that use it as an exit.
+
+[![Multiple servers, bridges and default route](servers.png)](servers-mobile.png)
+
+1. Under **Bridges**, choose a server and protocol for **Server or bridge (dialer)**. The router contacts this server first.
+2. Select **Exit server** and its protocol. Check the preview. The destination sees the exit server's address.
+3. Click **Test and add bridge**. The router briefly restarts Concord and tests HTTPS through that exact route. Direct nodes remain available alongside the bridge.
+4. For the other direction, select the same pair, press **Swap servers** and save again. To extend a route, choose an existing bridge as the dialer and select another exit. The wizard excludes addresses already on the path. Long inventories have a search field.
+
+| Desired path | Dialer | Exit |
+| --- | --- | --- |
+| Router → Germany | Select Germany directly in Lists or the default route | Germany |
+| Router → Moscow → Germany | Moscow | Germany |
+| Router → Germany → Moscow | Germany | Moscow |
+| Router → Moscow → Germany → Finland | Moscow → Germany | Finland |
+
+**Use both paths at once.** In rule mode, choose the direct Germany node under **Default route** and click **Apply route**. This changes the final `MATCH` rule. In **Lists**, add a domain list, choose **Moscow → Germany** as its target and save. Earlier rules retain priority. To switch interactively in MetaCubeXD, route a list or unmatched traffic to the selector group. The wizard uses **Proxy** for its own profiles and creates a separate **VPS routes** group with a unique name in a custom or subscription profile.
+
+**What runs where.** Each bridge is a separate outbound in `proxies`. Its `dialer-proxy` points to the preceding node or saved bridge. Creating a bridge needs no SSH session, port forwarding or new listener on either host. Each server must allow connections from the preceding hop, and each protocol must carry the next hop's transport. A successful HTTPS test checks a TCP request. Test UDP separately if needed.
+
+**Limits.** Choose direct nodes defined in `proxies` or saved bridges as dialers. Dynamic subscription provider entries, realm nodes and manual dialer chains are outside the picker. The server count has no fixed application limit. Router memory, profile size and protocol support still matter. Route names may use up to 800 UTF-8 bytes. Keep the `# cc-vps` comment when editing YAML. It links the managed names to the profile.
+
+**Remove** deletes a server or bridge from the router profile only. Change any rules, dependent bridges or groups that reference it first. To remove a long chain, start with the last route. The VPS service continues to run.
 
 ## Protocols and firewall
 
@@ -48,8 +74,8 @@ The service creates its redirect at startup and removes it on stop. If a firewal
 
 The installer checks the OS, ports, space, DNS and the SHA-256 digest of the server binary from the router's catalog. It runs Concord as a dedicated systemd dynamic user. The server stores its configuration and credentials under `/opt/concord-clash-server`. The unit is `concord-clash-server.service`. To inspect it, run `sudo systemctl status concord-clash-server`. Avoid publishing the configuration or logs.
 
-If LuCI loses an operation reply, v0.2.1 checks the same job and retries reading its result without submitting the SSH installation again. Wait for a result before closing the page. A new SSH check invalidates the previous session.
+If LuCI loses an operation reply, the app checks the same job and retries reading its result without submitting the SSH installation again. Wait for a result before closing the page. A new SSH check invalidates the previous session.
 
-A failed router startup or connection check restores the preceding profile. A successful replacement resets rules and network settings. **Restore previous profile** is available until the router reboots. Keep a separate backup for longer retention. The server can remain running even if the router fails to connect. Retry with the same bundle and TLS name to recover access. The service keeps its original ports and credentials. The wizard refuses to overwrite a different installation.
+A failed router startup or connection check restores the preceding profile. **Overview → Restore previous profile** restores the profile saved before the last successful server or route change until the router reboots. Keep a separate backup for longer retention. The server can remain running even if the router fails to connect. Retry with the same bundle and TLS name to recover access. The service keeps its original ports and credentials. The wizard refuses to overwrite a different installation.
 
 LuCI updates apply to the router only. Manage server updates separately. Plan certificate replacement before the 825-day certificate lifetime ends and update client pins when rotating certificates. Stopping the router does not stop the VPS service. To stop it explicitly on the VPS, run `sudo systemctl disable --now concord-clash-server.service`.

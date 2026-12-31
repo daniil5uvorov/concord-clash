@@ -38,6 +38,14 @@ Choose **Set up your VPS** in the wizard or Overview. Use Ubuntu Server 22.04, 2
 
 ![Concord Clash server setup in LuCI](docs/server.png)
 
+### Connect multiple servers
+
+Open **Servers → Add VPS** for each host. Your current rules, subscription and device settings stay in place. Choose a server and protocol at each end of a bridge, then click **Test and add bridge**. Concord handles the connection on the router. Each server also remains available directly.
+
+For example, use **Germany** as the default exit and send selected domains through **Moscow → Germany** in **Lists**. Use **Swap servers** to create the reverse direction, or choose a saved bridge as the dialer to extend it to a third server. [Route examples and requirements](docs/server.md#servers-and-bridges).
+
+![Three servers with direct access, two bridges and a longer route in LuCI](docs/servers.png)
+
 ## Update from LuCI
 
 From v0.1.9, open **Services → Concord Clash → Overview → Updates**. Select **Update all** to check and install available versions in one action. **Update app** and **Update core** work separately. **Check for updates** previews the versions without installing anything. Save your edits first. A running core briefly restarts when its binary changes.

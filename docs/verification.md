@@ -1,5 +1,16 @@
 # Verification
 
+## LuCI v0.3.0
+
+A disposable OpenWrt 24.10.8 x86-64 router running Popular connected to three ARM64 guests on an isolated QEMU network. The LuCI wizard provisioned two Debian 12 hosts and one Ubuntu Server 24.04 host. Moscow, Germany and Finland are labels for local guests.
+
+- All six ordered pairs passed the exact outbound HTTPS check with VLESS. A VLESS to Hysteria 2 bridge also passed.
+- A saved Moscow → Germany route dialed Finland. Packet captures showed Germany receiving a connection from Moscow and Finland receiving one from Germany.
+- A domain list routed example.org through Moscow → Germany while the default rule sent example.com directly through Germany. Both requests returned HTTP 200.
+- With the first hop stopped, a new bridge failed the check. The previous profile's digest matched after rollback and the direct route worked. Refreshing Germany preserved the profile and local domain list.
+- Chrome exercised all eight tabs in English and Russian at 320, 390, 600, 768 and 1280 pixels. The server page also passed tests for search, removal of an unused bridge and protection of a route still in use.
+- The YAML tests cover migration, all ordered pairs, longer routes, loop prevention, deletion guards and credential refresh. This lab does not measure throughput or validate every possible combination of protocols.
+
 ## LuCI v0.2.1
 
 We verified the manifest signature and compared the 16 IPKs, 16 APKs and supporting assets in [v0.2.1](https://github.com/daniil5uvorov/concord-clash/releases/tag/v0.2.1) against their published SHA-256 digests. Both guests upgraded from v0.2.0 using the [public signed feed](https://github.com/daniil5uvorov/concord-clash/tree/36b338a46528f88eda6067505f8b2fb06a0d0cb0).
