@@ -48,6 +48,8 @@ For example, use **Germany** as the default exit and send selected domains throu
 
 Subscription nodes are identified by their provider and exact name. Changes to ports, addresses and credentials follow the feed. A removed node blocks the affected route after a successful refresh. [How to use subscription bridges](docs/server.md#subscription-nodes).
 
+[![Two subscriptions and a three-hop bridge through a private VPS in LuCI](docs/subscription-bridges.png)](docs/subscription-bridges-mobile.png)
+
 ## Update from LuCI
 
 From v0.1.9, open **Services → Concord Clash → Overview → Updates**. Select **Update all** to check and install available versions in one action. **Update app** and **Update core** work separately. **Check for updates** previews the versions without installing anything. Save your edits first. A running core briefly restarts when its binary changes.

@@ -2,7 +2,7 @@
 set -eu
 # apk-tools 3 with the mkpkg applet, such as Alpine's apk.static
 arch=$1
-version=${PACKAGE_VERSION:-0.4.0}-r1
+version=${PACKAGE_VERSION:-0.4.1}-r1
 name=luci-app-concord-clash
 mkdir -p dist
 licenses='GPL-2.0-only AND MIT AND BSD-3-Clause AND ISC'

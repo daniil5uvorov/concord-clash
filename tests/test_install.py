@@ -82,13 +82,14 @@ case "${1:-}" in"""))
         self.install(1027, 'upx')
         src = self.root / 'install'
         hooks = """
-storage_budget() { reclaim=4; ram=%s; }
+storage_budget() { reclaim=4; ram=%s; tmp_free=32000; }
 curl() {
     while [ "$1" != -o ]; do shift; done
     cp "${3##*/}" "$2"
 }
 healthy() { return 0; }
-halt() { :; }
+halt() { touch paused; }
+sleep() { :; }
 unpack_dashboard() { :; }
 wait_start() { %s; }
 """ % (memory,startup)
@@ -106,6 +107,11 @@ wait_start() { %s; }
         self.assertEqual((self.root/'concord').stat().st_size,1024)
         self.assertEqual((self.root/'build').read_text(),'popular upx\n')
         self.assertFalse(list(self.root.glob('core.??????')))
+
+    def test_recheck_after_stopping_upx(self):
+        self.constrained(memory='1; if [ -f paused ]; then ram=32000; fi')
+        self.assertEqual(self.install(1024, 'raw'), 'popular raw')
+        self.assertTrue((self.root/'paused').exists())
 
     def test_low_ram_refuses_before_swap(self):
         self.constrained(memory=1)

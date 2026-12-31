@@ -1,6 +1,17 @@
 # Verification
 
+## LuCI v0.4.1
+
+On the running small router below, 0.4.0 underestimated memory released by stopping UPX and rejected a core upgrade before touching the installed binary. The patched updater paused Concord, rechecked available RAM, then upgraded Popular UPX from v0.1.1 to v0.1.3 through LuCI. Free space grew from 1,324 KiB to 3,320 KiB. The profile, key, bundle and expected v0.1.3 core checksums matched, the service resumed and HTTPS through the proxy returned 200. No OOM kills occurred on that guest.
+
 ## LuCI v0.4.0
+
+We checked [all 43 published assets](https://github.com/daniil5uvorov/concord-clash/releases/tag/v0.4.0) against the release manifest and verified the [signed feed](https://github.com/daniil5uvorov/concord-clash/tree/5e73daa852cf95295195a2f5d35be4ac9aaa81bf). The feed catalog matched the package. The browser checks used English and Russian.
+
+- **OpenWrt 25.12.2, ARM64, apk.** Update app upgraded 0.3.0-r1 to 0.4.0-r1. The Popular core stayed running with the same PID. Configuration, key, bundle and core hashes matched. HTTPS through the local proxy returned 200.
+- **OpenWrt 24.10.8, x86-64, opkg.** Update app upgraded the stock 0.3.0-r1 package on a stopped Popular guest with 3,360 KiB free. On a running Full guest with 2,412 KiB free we used a development build of the new updater to install the public package. The service restarted with all eight test bridges, unchanged profile, key, bundle and core hashes. HTTPS through two subscription nodes returned 200.
+- **Update core.** We installed a verified older Popular UPX binary and its version record on the stopped guest. With 1,344 KiB free, the LuCI button upgraded v0.1.1 to v0.1.3. The service stayed stopped, the downloaded checksum matched the catalog and 3,340 KiB were free afterwards.
+- **Clean installation.** A separate guest installed 0.4.0-r1 and dependencies from the signed feed and selected Popular UPX automatically. Both MetaCubeXD and a request through a local proxy with a direct default rule returned HTTP 200. After reboot, hashes matched and the proxy served HTTPS again.
 
 ### Small router lab
 

@@ -28,6 +28,8 @@ Under **Servers**, add named hosts or [subscription feeds](server.md#subscriptio
 
 [![Servers and bridges](servers.png)](servers-mobile.png)
 
+[![Two subscriptions and a three-hop bridge through a private VPS in LuCI](subscription-bridges.png)](subscription-bridges-mobile.png)
+
 ## Overview and updates
 
 Use **Check for updates** to preview a release. **Update all** runs the check and installs available updates in one action. The [test guest](verification.md#signed-install-and-updates) shows the available upgrade from 0.1.9 to 0.2.0. Its core is already up to date. [Installation and recovery](feed.md#first-run-and-updates).

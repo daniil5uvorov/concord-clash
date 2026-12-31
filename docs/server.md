@@ -50,6 +50,8 @@ Open **Servers → Add VPS** and repeat the wizard for each host. Adding a host 
 
 ## Subscription nodes
 
+[![Two subscriptions and a three-hop bridge through a private VPS in LuCI](subscription-bridges.png)](subscription-bridges-mobile.png)
+
 1. Start Concord with your existing profile. Open **Servers**. The first subscription from the wizard appears automatically. To keep several feeds, open **Add a subscription**, enter a unique name and an HTTPS Clash subscription URL, then click **Check and add**. The current rules, local lists and VPS hosts stay in place.
 2. Select a member at either end of a bridge. For example, choose **Home · Moscow** and **Travel · Berlin** from different providers. A named VPS works in either position. To add a third hop, use the saved bridge as the dialer.
 3. Click **Test and add bridge**. Select the new path in **Lists** or **Default route**. A subscription added in Servers also has its own selector group. To change a secondary feed URL, edit its entry in `proxy-providers` in YAML.

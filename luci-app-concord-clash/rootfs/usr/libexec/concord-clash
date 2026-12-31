@@ -8,25 +8,28 @@ note() { echo "$*" > "$home/progress"; }
 # Only count bytes that can actually be released on writable storage.
 storage_budget() {
     reclaim=0
+    tmp_free=0
     ram=0
     [ -f "$core" ] && [ ! -L "$core" ] && [ ! -e "/rom$core" ] || return 0
     [ "$(ls -ln "$core" | awk '{print $2}')" = 1 ] || return 0
     reclaim=$(du -k "$core" | awk 'NR==1 {print $1}')
-    local tmp mem_kb pid rss
+    local mem_kb
     [ -r /proc/meminfo ] || return 0
-    tmp=$(df -k "$home" | awk 'END {print $(NF-2)}')
+    tmp_free=$(df -k "$home" | awk 'END {print $(NF-2)}')
     mem_kb=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
     [ -n "$mem_kb" ] || return 0
-    # UPX also maps unpacked pages through shared memory. Recheck after stop.
-    for pid in $(pidof concord || :); do
-        [ "$(readlink "/proc/$pid/exe" || :)" = "$core" ] || continue
-        rss=$(awk '/^RssAnon:|^RssShmem:/ {sum+=$2} END {print sum+0}' "/proc/$pid/status" 2>/dev/null || :)
-        mem_kb=$((mem_kb + ${rss:-0}))
-        if [ -d "$home/ui" ]; then
-            mem_kb=$((mem_kb + $(du -sk "$home/ui" | cut -f1)))
-        fi
-    done
-    ram=$((tmp < mem_kb ? tmp : mem_kb))
+    ram=$((tmp_free < mem_kb ? tmp_free : mem_kb))
+}
+# UPX shared pages can outnumber those visible in the process RSS. For a
+# running service, screen by tmpfs capacity and measure RAM after stopping.
+preview_budget() {
+    storage_budget
+    [ "$tmp_free" -gt 0 ] || return 0
+    case "${1:-}" in
+        true) ram=$tmp_free ;;
+        false) ;;
+        *) if healthy; then ram=$tmp_free; fi ;;
+    esac
 }
 status() {
     local running=false installed=false size=0 busy=false boot=false tun=false
@@ -35,7 +38,7 @@ status() {
     (flock -n 8) 8>"$home/lock" || busy=true
     healthy && running=true
     if [ -x "$core" ] && check_arch "$core" 2>/dev/null; then installed=true; size=$(wc -c <"$core"); fi
-    storage_budget
+    preview_budget "$running"
     printf '{"reclaim":%s,"ram":%s,"arch":"%s","firmware":"%s","lan":"%s","free":%s,"installed":%s,"size":%s,"running":%s,"busy":%s,"boot":%s,"tun":%s}\n' "$reclaim" "$ram" "$arch" "$DISTRIB_ARCH" "$(lan)" "$(free_kb)" "$installed" "$size" "$running" "$busy" "$boot" "$tun"
 }
 wait_start() {
@@ -246,7 +249,7 @@ install_core() (
         *) fail "Неизвестный формат ядра" ;;
     esac
     free=$(free_kb)
-    storage_budget
+    preview_budget
     staged=0
     needed=0
     selected=
