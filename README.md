@@ -46,7 +46,7 @@ For example, use **Germany** as the default exit and send selected domains throu
 
 ![Three servers with direct access, two bridges and a longer route in LuCI](docs/servers.png)
 
-Subscription nodes are identified by their provider and exact name. Changes to ports, addresses and credentials follow the feed. A removed node blocks the affected route after a successful refresh. [How to use subscription bridges](docs/server.md#subscription-nodes).
+The picker compares server addresses across subscriptions and your own hosts. Different protocols or ports on one address count as a single hop. Subscription nodes are identified by their provider and exact name. Changes to ports, addresses and credentials follow the feed. A removed node blocks the affected route after a successful refresh. [How to use subscription bridges](docs/server.md#subscription-nodes).
 
 [![Two subscriptions and a three-hop bridge through a private VPS in LuCI](docs/subscription-bridges.png)](docs/subscription-bridges-mobile.png)
 
@@ -124,6 +124,8 @@ Use **Change core** to change the format of an existing installation. Updating t
 | 32-bit x86 with SSE2 | i386_pentium4 |
 
 The installer checks the firmware architecture and BusyBox ELF header, then verifies the downloaded executable. The stable installer excludes MIPS, ARMv5, ARMv6 and Pentium MMX. A standalone [mipsel_24kc preview](https://github.com/daniil5uvorov/concord-openwrt/releases/tag/mipsel-preview-1) is available for testing. A 64-bit CPU can run 32-bit firmware, so the firmware ABI determines the file.
+
+**32 MiB flash and 128 MiB RAM.** Start with Popular and automatic UPX. Our [32 MiB QEMU test](docs/verification.md#32-mib-flash-lab) left about 1.9 MiB free with Popular and about 1 MiB with Full. Your firmware, extra packages and writable partition determine what fits. Keep internet access available during upgrades. Low-memory rollback may download the previous core again.
 
 The LuCI package pins the URLs, sizes and SHA-256 digests of the core release. If two cores cannot fit side by side, the updater can [stage the replacement and rollback copy in RAM](docs/feed.md#small-routers). The installed file still needs to fit with 1 MiB left over. Keep the router powered on until completion. UPX reduces flash usage, but the process needs RAM to unpack. The dashboard uses about 8 MiB of RAM when extracted. On 128 MiB routers, open it from Overview after each service restart to unpack it on demand. The [core repository](https://github.com/daniil5uvorov/concord-openwrt) also publishes uncompressed binaries for ARM64 and x86-64.
 

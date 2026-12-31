@@ -225,6 +225,26 @@ assert.equal(english.profileModel(customNames).fallback,'Москва');
     const api={};
     Function('window','CCYaml',code)(api,CCYaml);
     const routes=api.CCRoutes;
+    (async()=>{
+        const source=CCYaml.stringify({'proxy-providers':{
+            one:{type:'http',path:'./providers/cc-one.yaml',override:{'additional-prefix':'Main '}},
+            two:{type:'inline',payload:[{name:'Backup',server:'192-0-2-1.sslip.io'}]},
+            broken:{type:'file',path:'../../etc/passwd'},
+            'cc-hop-1':{type:'file',path:'./providers/cc-one.yaml'}
+        }});
+        const feeds={one:{proxies:[{name:'Main A'},{name:'Main B'},{name:'Main C'}]},
+            two:{proxies:[{name:'Backup'}]},broken:{proxies:[{name:'C'}]},'cc-hop-1':{proxies:[{name:'D'}]}};
+        const paths=[];
+        await api.CCProviderHosts(source,feeds,async path=>{
+            paths.push(path);
+            return 'proxies:\n  - {name: B, server: Example.ORG., password: secret}\n  - name: A\n    server: 192.0.2.1\n';
+        });
+        assert.deepEqual(paths,['providers/cc-one.yaml']);
+        assert.deepEqual(feeds.one.proxies.map(n=>n.server),['192.0.2.1','example.org',undefined]);
+        assert.equal(feeds.two.proxies[0].server,'192.0.2.1');
+        assert(!JSON.stringify(feeds).includes('secret'));
+        assert.deepEqual(routes(source,undefined,feeds).exits('one · Main A'),['one · Main B']);
+    })().catch(err=>{console.error(err);process.exitCode=1;});
     const node=(host,type)=>({name:'VPS-'+type,server:host,port:3456,type,password:'testing'});
     const de=[node('192.0.2.1','anytls'),node('192.0.2.1','hysteria2')];
     const ru=[node('192.0.2.2','anytls')];
@@ -296,14 +316,31 @@ assert.equal(english.profileModel(customNames).fallback,'Москва');
     assert.equal(routes(migrated.text).servers.length,2);
     assert.equal(CCYaml.parse(migrated.text).proxies[0].name,'VPS-anytls');
     // Provider names are scoped, escaped and selected exactly, even after a refresh.
-    const live={subscription:{proxies:[{name:'Entry [A].*',type:'Socks5'},{name:'Exit, B/🇩🇪',type:'Socks5'}]},
-        second:{proxies:[{name:'Entry [A].*',type:'Socks5'}]}};
+    const live={subscription:{proxies:[{name:'Entry [A].*',type:'Socks5',server:'192.0.2.3'},{name:'Exit, B/🇩🇪',type:'Socks5',server:'192.0.2.4'}]},
+        second:{proxies:[{name:'Entry [A].*',type:'Socks5',server:'192.0.2.5'}]}};
     const subProfile=subscription('https://x.net/proxies?token=ABC');
     const connected=routes(subProfile).add('Germany',de,0);
     const withSub=(text,feeds=live)=>routes(text,undefined,feeds);
     const mixed=withSub(connected.text);
     assert.equal(mixed.members.length,2);
     const [entry,exit]=mixed.members.map(n=>n.name);
+    const same={subscription:{proxies:[{name:'VLESS xHTTP h2',server:'EXAMPLE.org.',port:123},
+        {name:'Hysteria2',server:'example.org',port:987}]}};
+    const single=withSub(subProfile,same);
+    assert.deepEqual(single.entries,[]);
+    const [vl,hy]=single.members.map(n=>n.name);
+    assert.throws(()=>single.bridge(vl,hy));
+    const twoHosts=withSub(connected.text,same);
+    assert(!twoHosts.exits(vl).includes(hy));
+    assert(twoHosts.exits(vl).includes(connected.target));
+    const via=twoHosts.bridge(vl,connected.target);
+    assert(!withSub(via.text,same).exits(via.target).includes(hy));
+    const alias={subscription:{proxies:[{name:'first',server:de[0].server},{name:'unknown'}]}};
+    assert.deepEqual(withSub(connected.text,alias).entries,[]);
+    assert(!withSub(connected.text,alias).exits(connected.target).length);
+    const v6=withSub(subProfile,{subscription:{proxies:[
+        {name:'x',server:'[2001:DB8::1]'},{name:'y',server:'2001:db8:0:0::1'}]}});
+    assert.deepEqual(v6.entries,[]);
     const intoVps=mixed.bridge(entry,connected.target);
     const fromVps=withSub(intoVps.text).bridge(connected.target,exit);
     const between=withSub(fromVps.text).bridge(entry,exit);
@@ -325,7 +362,7 @@ assert.equal(english.profileModel(customNames).fallback,'Москва');
     assert.equal(withSub(between.text).use(between.target).target,between.target);
     assert.throws(()=>withSub(between.text).bridge(between.target,entry));
     assert.throws(()=>withSub(between.text,{}).bridge(entry,connected.target));
-    const more={...live,subscription:{proxies:[...live.subscription.proxies,{name:'Another'}]}};
+    const more={...live,subscription:{proxies:[...live.subscription.proxies,{name:'Another',server:'192.0.2.6'}]}};
     const extended=withSub(between.text,more);
     const parallel=extended.bridge(entry,extended.members[2].name);
     const split=CCYaml.parse(parallel.text);
@@ -343,6 +380,15 @@ assert.equal(english.profileModel(customNames).fallback,'Москва');
     assert.equal(scoped.members.length,3);
     const linked=scoped.bridge(entry,scoped.members[2].name);
     assert.equal(withSub(linked.text).bridges.length,1);
+    const merged=withSub(linked.text,{...live,second:live.subscription});
+    assert(merged.conflicts.has(linked.target));
+    assert(!merged.entries.includes(linked.target));
+    assert.throws(()=>merged.use(linked.target));
+    assert(!merged.removeBridge(linked.target).text.includes(linked.target));
+    assert(!merged.exits(entry).includes(scoped.members[2].name));
+    const recovered=withSub(between.text,{...live,subscription:{proxies:live.subscription.proxies.map(n=>({...n,server:'192.0.2.3'}))}});
+    assert(recovered.conflicts.has(between.target));
+    assert(!recovered.exits(between.target).length);
     assert.throws(()=>scoped.attach('second','https://x.net/c'));
     assert.throws(()=>scoped.attach('unsafe','http://x.net/'));
     assert.equal(profileModel(second.text).url,'https://x.net/proxies?token=ABC');

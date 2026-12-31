@@ -218,14 +218,60 @@ apply() {
     [ "${2:-}" != server ] || fail CC_VERIFY
     fail "Запуск не удался. Проверьте журнал и занятость портов."
 }
-# On small flash devices neither two complete binaries nor a hard-link
-# rollback fit. Keep the verified old file in tmpfs during replacement.
+# Overlayfs can defer freeing an unlinked executable. Never leave a partial
+# executable at the live path, including during recovery.
+copy_core() {
+    local src=$1 attempt
+    for attempt in 1 2 3; do
+        sync
+        if cp -p "$src" "$core.new" && cmp -s "$src" "$core.new" &&
+            mv "$core.new" "$core"; then return 0; fi
+        rm -f "$core.new"
+        sleep 1
+    done
+    return 1
+}
+# UPX expands into shared memory. On a small router the rollback copy fits
+# during replacement but cannot safely coexist with the running service.
+recovery_source() {
+    previous_tag=$(core_tag)
+    previous_build=$(cat "$base/build" 2>/dev/null || :)
+    case "$previous_build" in
+        'popular raw'|'popular upx'|'extended raw'|'extended upx'|'full raw'|'full upx') ;;
+        *) return 1 ;;
+    esac
+    echo "$previous_tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || return 1
+    previous_sha=$(sha256sum "$core" | cut -d' ' -f1)
+    previous_bytes=$(wc -c <"$core")
+    previous_url="https://github.com/daniil5uvorov/concord-openwrt/releases/download/$previous_tag/concord-$arch-${previous_build% *}-${previous_build#* }"
+}
+fetch_previous() {
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 12 \
+        --max-time 300 --max-filesize "$previous_bytes" -o "$stage/recover" "$previous_url" &&
+        [ "$(sha256sum "$stage/recover" | cut -d' ' -f1)" = "$previous_sha" ] &&
+        chmod 755 "$stage/recover" && mv "$stage/recover" "$stage/previous"
+}
+record_core() {
+    local tag
+    echo "$category $selected" >build
+    tag=${asset%/*}
+    echo "${tag##*/} $sha" >core.version
+}
 finish_stage() {
     local rc=$?
     trap - EXIT INT TERM
     if [ "$swapping" = 1 ]; then
-        rm -f "$core.new" "$core"
-        if ! cp -p "$stage/previous" "$core" || ! cmp -s "$stage/previous" "$core"; then
+        rm -f "$stage/next" "$core.new"
+        if [ ! -f "$stage/previous" ] && ! fetch_previous; then
+            # The replacement was already validated and copied in full.
+            # Keep it until the exact previous asset can be verified.
+            rm -rf "$stage"
+            rm -f "$home/defer-ui"
+            record_core
+            fail 'Rollback download failed. Reinstall the previous bundle from Core.'
+        fi
+        rm -f "$core"
+        if ! copy_core "$stage/previous"; then
             echo "Restore failed. Backup: $stage/previous" >&2
             exit 1
         fi
@@ -241,6 +287,7 @@ finish_stage() {
 install_core() (
     case "$arch" in aarch64|x86_64|armv7|i686) ;; *) fail "Архитектура не поддерживается" ;; esac
     case "$1" in popular|extended|full) ;; *) fail "Неизвестный набор протоколов" ;; esac
+    category=$1
     requested=${2:-auto}
     catalog_file=${3:-$base/catalog}
     case "$requested" in
@@ -282,15 +329,23 @@ EOF
         fail 'Not enough temporary memory. The installed core was kept.'
     fi
     [ -n "$selected" ] || fail "Мало места. Для установки нужно $needed КиБ."
+    if [ -x "$core" ] && [ "$(cat build 2>/dev/null || :)" = "$1 $selected" ] &&
+        [ "$(sha256sum "$core" | cut -d' ' -f1)" = "$sha" ]; then
+        return 0
+    fi
     candidate=$core.new
     if [ "$staged" = 1 ]; then
         stage=$(mktemp -d "$home/core.XXXXXX")
         swapping=0
         restart=0
+        previous_url=
         candidate=$stage/next
         trap finish_stage EXIT
         trap 'exit 1' INT TERM
         if healthy; then
+            if compact_ui && [ "$selected" = upx ]; then
+                recovery_source || fail 'Stop Concord before replacing an unrecognized core.'
+            fi
             halt
             restart=1
             # This cache is regenerated from the packaged dashboard at startup.
@@ -326,9 +381,9 @@ EOF
         cp -p "$core" "$stage/previous" && cmp -s "$core" "$stage/previous" || fail 'Cannot preserve the installed core.'
         swapping=1
         rm -f "$core"
-        cp -p "$candidate" "$core.new" && cmp -s "$candidate" "$core.new" &&
-            mv "$core.new" "$core" || fail 'Could not replace the core. Restoring the previous version.'
+        copy_core "$candidate" || fail 'Could not replace the core. Restoring the previous version.'
         rm -f "$candidate"
+        if [ -n "$previous_url" ]; then rm -f "$stage/previous"; fi
         if [ "$was" = 1 ] && ! wait_start; then
             halt
             fail 'Could not replace the core. Restoring the previous version.'
@@ -365,9 +420,7 @@ EOF
             fail "Новое ядро не запустилось. Возвращено прежнее."
         fi
     fi
-    echo "$1 $selected" >build
-    tag=${asset%/*}
-    echo "${tag##*/} $sha" >core.version
+    record_core
     rm -f "$core.old"
 )
 run() {
@@ -435,6 +488,19 @@ case "${1:-}" in
     lists-page)
         case "${2:-}" in ''|*[!0-9]*) exit 2 ;; esac
         list_archive | dd iflag=fullblock bs=16384 skip="$2" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"' ;;
+    provider-cache-page)
+        # Admin-only, like profile-page. Limit reads to regular provider cache
+        # files directly under the two managed directories, including bind mounts.
+        [ -s "$home/ready" ] || exit 1
+        case "${2:-}" in ''|*[!0-9]*|????*) exit 2 ;; esac
+        case "${3:-}" in providers/*|proxy_providers/*) ;; *) exit 2 ;; esac
+        dir=$home/${3%%/*}
+        name=${3#*/}
+        case "$name" in ''|.*|*[!A-Za-z0-9_%.-]*) exit 2 ;; esac
+        file=$dir/$name
+        [ ! -L "$dir" ] && [ ! -L "$file" ] && [ -f "$file" ] || exit 2
+        [ "$(wc -c <"$file")" -le 4194304 ] && [ "$2" -le 256 ] || exit 2
+        dd if="$file" bs=16384 skip="$2" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"' ;;
     providers-page)
         case "${2:-}" in ''|*[!0-9]*) exit 2 ;; esac
         [ -s "$home/ready" ] || exit 1

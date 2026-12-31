@@ -88,6 +88,8 @@ curl() {
     cp "${3##*/}" "$2"
 }
 healthy() { return 0; }
+compact_ui() { return 1; }
+sync() { :; }
 halt() { touch paused; }
 sleep() { :; }
 unpack_dashboard() { :; }
@@ -117,3 +119,37 @@ wait_start() { %s; }
         self.constrained(memory=1)
         self.install(1024, 'raw', success=False)
         self.assertEqual((self.root/'concord').stat().st_size,1024)
+
+    def test_identical_managed_binary_skips_restart(self):
+        self.constrained()
+        self.assertEqual(self.install(1024, 'upx'), 'popular upx')
+        self.assertFalse((self.root/'paused').exists())
+
+    def test_compact_restart_fetches_verified_previous_on_failure(self):
+        self.constrained('if [ -d "$stage" ] && [ ! -e "$stage/previous" ]; then touch released; fi; return 1')
+        src=self.root/'install'
+        src.write_text(src.read_text().replace('halt() { touch paused;', '''
+compact_ui() { return 0; }
+core_tag() { echo v1.2.3; }
+halt() { touch paused;'''))
+        (self.root/'concord').write_bytes(b'x'*2049)
+        (self.root/'build').write_text('popular raw\n')
+        self.install(1024, 'upx', success=False)
+        self.assertTrue((self.root/'released').exists())
+        self.assertEqual((self.root/'concord').read_bytes(),b'x'*2049)
+        self.assertEqual((self.root/'build').read_text(),'popular raw\n')
+        self.assertFalse(list(self.root.glob('core.??????')))
+
+    def test_bad_rollback_download_never_replaces_validated_file(self):
+        self.constrained('return 1')
+        src=self.root/'install'
+        src.write_text(src.read_text().replace('compact_ui() { return 1; }', '''
+compact_ui() { return 0; }
+core_tag() { echo v1.2.3; }
+'''))
+        (self.root/'concord').write_bytes(b'old')
+        (self.root/'build').write_text('popular raw\n')
+        self.install(1024, 'upx', success=False)
+        self.assertEqual((self.root/'concord').read_bytes(),b'x'*1024)
+        self.assertEqual((self.root/'build').read_text(),'popular upx\n')
+        self.assertFalse(list(self.root.glob('core.??????')))

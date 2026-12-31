@@ -35,7 +35,7 @@ function coreChoice(text, arch, category, freeKiB, override, budget={}) {
         if (Number.isSafeInteger(bytes) && bytes > 0) sizes[packing] = bytes;
     }
     if (!sizes.raw && !sizes.upx) return null;
-    // Keep the installed core for rollback until the new one starts.
+    // The verified backup and download must fit before replacing the core.
     const required = bytes => Math.ceil(bytes / 1024) + 1024;
     const reclaim=budget.reclaim||0;
     const canStage=bytes=>reclaim>0 && required(bytes)<=freeKiB+reclaim &&
@@ -384,6 +384,8 @@ const updateMessages=new Map([
     ['A previous core backup needs attention.','Найдена резервная копия ядра после прерванного обновления.'],
     ['Not enough temporary memory. The installed core was kept.','Недостаточно временной памяти. Установленное ядро сохранено.'],
     ['Could not replace the core. Restoring the previous version.','Не удалось заменить ядро. Возвращаем прежнюю версию.'],
+    ['Stop Concord before replacing an unrecognized core.','Остановите Concord перед заменой неизвестной сборки ядра.'],
+    ['Rollback download failed. Reinstall the previous bundle from Core.','Не удалось скачать прежнюю сборку. Переустановите её на вкладке «Ядро».'],
     ['Cannot preserve the installed core.','Не удалось сохранить установленное ядро.'],
     ['The APK signature is invalid.','Подпись APK не прошла проверку.'],
     ['IPK checksum mismatch.','Контрольная сумма IPK не совпадает.'],
@@ -412,11 +414,11 @@ async function readProfile() {
     try { return await fs.read(base+'profile.yaml'); }
     catch (_) { return readPages('profile-page'); }
 }
-async function readPages(action) {
+async function readPages(action,...args) {
     const decoder=new TextDecoder();
     let data='';
     for (let page=0;;page++) {
-        const hex=await call(action,String(page));
+        const hex=await call(action,String(page),...args);
         if (!hex) break;
         if (hex.length%2 || /[^0-9a-f]/i.test(hex)) throw new Error(tr('Could not read the profile.','Ошибка чтения профиля.'));
         const bytes=Uint8Array.from(hex.match(/../g),h=>parseInt(h,16));
@@ -643,8 +645,8 @@ return view.extend({
                 const message = [architectures[info.arch] + ' · ' + formatName(file.packing) + ' · ' + mib(file.bytes)];
                 if (!file.canSwitch) message.push(tr('This architecture supports only one format.','Для этой архитектуры доступен только один формат.'));
                 else if (!override && upx.checked) message.push(tr('UPX selected automatically because space is limited.','UPX выбран автоматически. Для несжатого ядра мало места.'));
-                if (file.staged) message.push(tr('The old core will be backed up in RAM. Keep the router powered on until the update finishes.',
-                    'Предыдущее ядро сохранится в ОЗУ. Не выключайте питание до завершения обновления.'));
+                if (file.staged) message.push(tr('Keep the power and internet connected. On low-memory routers, recovery may need to download the previous core again.',
+                    'Не отключайте питание и интернет. При нехватке ОЗУ для отката может понадобиться повторное скачивание прежнего ядра.'));
                 if (file.missing) {
                     const shortfall = file.missing < 1024 ? file.missing + tr(' KiB',' КиБ') : (Math.ceil(file.missing * 10 / 1024) / 10) + tr(' MiB',' МиБ');
                     message.push(tr('You need another ','Не хватает ') + shortfall + tr(' including the 1 MiB reserve.',' с учётом запаса 1 МиБ.'));
@@ -1083,10 +1085,13 @@ return view.extend({
         async function serverRoutes(withMembers=false){
             if (dirty) throw new Error(tr('Save or discard your draft first.','Сначала сохраните или отмените изменения.'));
             if (!window.CCYaml) await loadScript('/luci-static/resources/view/concord-clash/yaml.js');
-            if (!window.CCRoutes) await loadScript('/luci-static/resources/view/concord-clash/routes.js?v=2');
+            if (!window.CCRoutes) await loadScript('/luci-static/resources/view/concord-clash/routes.js?v=3');
             let live={};
             if (withMembers&&info.running&&profile.includes('proxy-providers')) {
-                try { live=JSON.parse(await readPages('providers-page')).providers||{}; }
+                try {
+                    live=JSON.parse(await readPages('providers-page')).providers||{};
+                    await window.CCProviderHosts(profile,live,path=>readPages('provider-cache-page',path));
+                }
                 catch (_) { /* Static servers remain usable while the controller is offline. */ }
             }
             return window.CCRoutes(profile,tr,live);
@@ -1134,7 +1139,7 @@ return view.extend({
             }
             flush=()=>{};
             const original=draft;
-            if (id==='servers') return window.CCServerList({E,tr,show,field,row,para,more,select,button,routes,openServer,refresh:()=>navigate('servers'),apply:applyRoute});
+            if (id==='servers') return window.CCServerList({E,tr,show,field,row,para,more,select,button,routes,openServer,refresh:()=>navigate('servers'),reloadRoutes:()=>serverRoutes(true),apply:applyRoute});
             if (id==='home') return home();
             if (id==='kernel') return chooseCore();
             if (id==='logs') return journal();
@@ -1164,7 +1169,7 @@ return view.extend({
                 const link=E('input',{type:'password',autocomplete:'off',autocapitalize:'none',spellcheck:'false',inputmode:'url',placeholder:'https://…'});
                 const dataUrl=m?.url||'';
                 const custom=profile && !dataUrl;
-                if (custom&&!window.CCRoutes) await loadScript('/luci-static/resources/view/concord-clash/routes.js?v=2');
+                if (custom&&!window.CCRoutes) await loadScript('/luci-static/resources/view/concord-clash/routes.js?v=3');
                 if (version!==pageVersion) return;
                 link.value=pendingLink??dataUrl;
                 link.oninput=changed;
@@ -1247,8 +1252,8 @@ return view.extend({
             }
             const controls=row(check,...(info.installed?[both]:[]));
             box.append(E('h4',{},tr('Updates','Обновления')),current,controls,report,
-                para(tr('Updates use the signed feed. Your profile, bundle and compression setting are kept. Keep the router powered on. On small routers the service may pause during the download.',
-                    'Обновления из подписанного источника сохраняют профиль, набор протоколов и сжатие. Не выключайте питание. При нехватке места служба приостановится на время загрузки.')));
+                para(tr('Updates use the signed feed. Your profile, bundle and compression setting are kept. Keep the router powered on. On small routers the service may pause and rollback may need internet access.',
+                    'Обновления из подписанного источника сохраняют профиль, набор протоколов и сжатие. Не выключайте питание. На маломощных роутерах возможна пауза в работе службы. Для отката может понадобиться интернет.')));
             if (!installedVersions) installedVersions=call('local-versions').then(JSON.parse);
             installedVersions.then(values=>draw(checkedVersions||values)).catch(e=>{
                 installedVersions=null;

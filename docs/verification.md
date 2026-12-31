@@ -1,5 +1,18 @@
 # Verification
 
+## LuCI v0.4.2
+
+### 32 MiB flash lab
+
+Run `sh tests/flash32.sh` with QEMU, Python 3, Docker, curl, shasum and OpenSSH. The script reuses `.work/mini/flash.img`. The OpenWrt 24.10.8 x86-64 guest has 128 MiB RAM and a 32 MiB virtual disk. It stores a partition table, kernel, stock SquashFS and writable ext4 overlay within that limit. QEMU boots the same kernel directly. This checks capacity and memory pressure, not physical flash wear, bad blocks or a specific router's bootloader.
+
+Use [local LuCI](http://127.0.0.1:18112/) or `ssh -i .work/mini/key -p 22262 root@127.0.0.1`. The guest starts without a LuCI password. Keep the ports local, set a password on a shared machine and run `poweroff` inside the guest when finished.
+
+- The signed 0.4.1 installer left 14,460 KiB free out of the original 20,044 KiB. Automatic UPX selection left 1,968 KiB with Popular and 1,068 KiB with Full before applying a profile.
+- The previous updater exhausted memory on a running Full reinstall. Its first recovery write ran before the filesystem released the old blocks. The lab copy was restored manually and verified before testing the fix.
+- With the patched helper, repeating the same install preserved the PID. Switching Full → Popular → Full preserved configuration hashes and HTTPS returned 200 after each change. Injecting a startup failure triggered a verified download of the old core. All five hashes matched after rollback and HTTPS returned 200.
+- A subscription with VLESS and Hysteria 2 on one IP offered no bridge in English or Russian. Two test subscriptions included three nodes on one address and one on another. Only the distinct exit appeared. The SOCKS5 fixture recorded both hops during the HTTPS check.
+
 ## LuCI v0.4.1
 
 We compared the [release](https://github.com/daniil5uvorov/concord-clash/releases/tag/v0.4.1) with its SHA-256 manifest, including 16 IPKs and 16 APKs, and verified the [signed feed](https://github.com/daniil5uvorov/concord-clash/tree/a83e9f9656cf0534cf29b2d1860ddd1ab61454f0). All three guests upgraded from the published 0.4.0-r1 to 0.4.1-r1 through **Update app**. Their installed helper and JavaScript hashes matched the release sources.

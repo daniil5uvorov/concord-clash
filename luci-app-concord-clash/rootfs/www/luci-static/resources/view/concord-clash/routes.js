@@ -1,5 +1,53 @@
 'use strict';
 (() => {
+// Protocol, port, display name and subscription are not host identities.
+function serverKey(address) {
+    if (typeof address!=='string') return '';
+    const raw=address.trim().toLowerCase().replace(/\.$/,'');
+    if (!raw || /[\s/@?#\\]/.test(raw)) return '';
+    try {
+        const url=new URL('http://'+(raw.includes(':')&&!raw.startsWith('[')?'['+raw+']':raw));
+        const host=url.hostname;
+        // The VPS wizard also uses IP-derived sslip.io names.
+        const alias=host.match(/(?:^|\.)(\d{1,3}[.-]\d{1,3}[.-]\d{1,3}[.-]\d{1,3})\.sslip\.io$/);
+        return alias ? new URL('http://'+alias[1].replaceAll('-','.')).hostname : host;
+    } catch (_) { return ''; }
+}
+
+// The controller lists current names but omits their host. Match by exact
+// name, never by order. Discard all other cached fields after parsing.
+window.CCProviderHosts=async function(source,live,readCache) {
+    const providers=CCYaml.parse(source,{maxAliasCount:100})?.['proxy-providers']||{};
+    for (const [feed,provider] of Object.entries(providers)) {
+        const nodes=live[feed]?.proxies;
+        if (!Array.isArray(nodes)||!nodes.length||/^cc-hop-\d+$/.test(feed)) continue;
+        const override=provider?.override||{};
+        if (override['proxy-name']?.length) continue;
+        try {
+            let list=provider.payload;
+            if (provider.type!=='inline') {
+                const path=provider.path?.replace(/^\.\//,'');
+                if (typeof path!=='string'||!/^(providers|proxy_providers)\/[a-zA-Z0-9_%.-]+$/.test(path)) continue;
+                const text=await readCache(path);
+                const cache=CCYaml.parse(text,{maxAliasCount:100});
+                list=Array.isArray(cache)?cache:cache?.proxies;
+            }
+            if (!Array.isArray(list)) continue;
+            const hosts=new Map();
+            for (const n of list) {
+                if (typeof n?.name!=='string') continue;
+                const name=(override['additional-prefix']||'')+n.name+(override['additional-suffix']||'');
+                const host=serverKey(n.server);
+                hosts.set(name,hosts.has(name)&&hosts.get(name)!==host?'':host);
+            }
+            for (const node of nodes) {
+                if (hosts.has(node.name)) node.server=hosts.get(node.name);
+            }
+        } catch (_) { /* Missing or unrecognized caches cannot identify a server. */ }
+    }
+    return live;
+};
+
 // Only names are tracked here. Credentials live exclusively in normal YAML nodes.
 window.CCRoutes=function(source,tr=(en)=>en,live={},edit=false) {
     const fail=(en,ru)=>{throw new Error(tr(en,ru));};
@@ -38,6 +86,7 @@ window.CCRoutes=function(source,tr=(en)=>en,live={},edit=false) {
     // Bind to the provider and exact node name, never to its position or credentials.
     const providers=data['proxy-providers']||{};
     const feeds=Object.keys(providers).filter(id=>!bridges.some(b=>b?.mirror===id));
+    const hosts=new Map(direct.map(n=>[n.name,serverKey(n.server)]));
     const known=new Map(), members=[];
     for (const b of bridges) {
         if (!b) invalid();
@@ -67,19 +116,20 @@ window.CCRoutes=function(source,tr=(en)=>en,live={},edit=false) {
             reserved.add(name);
             known.set(name,n);
             members.push(n);
+            hosts.set(name,serverKey(item.server));
         }
     }
-    const host=n=>n.feed?'provider:'+JSON.stringify([n.feed,n.node]):'host:'+n.server.toLowerCase().replace(/\.$/,'');
-    const visited=new Map([...direct,...known.values()].map(n=>[n.name,new Set([host(n)])]));
-    const active=new Set([...direct,...members].map(n=>n.name));
-    const endpoints=[...direct,...members];
-    const hostCount=new Set(endpoints.map(host)).size;
-    const exits=entry=>endpoints.filter(n=>active.has(entry)&&!visited.get(entry).has(host(n))).map(n=>n.name);
+    const visited=new Map([...direct,...known.values()].map(n=>[n.name,new Set([hosts.get(n.name)])]));
+    const endpoints=[...direct,...members].filter(n=>hosts.get(n.name));
+    const active=new Set(endpoints.map(n=>n.name));
+    const conflicts=new Set();
+    const hostCount=new Set(endpoints.map(n=>hosts.get(n.name))).size;
+    const exits=entry=>endpoints.filter(n=>active.has(entry)&&!visited.get(entry).has(hosts.get(n.name))).map(n=>n.name);
     const groupByName=new Map(groups.map(g=>[g.name,g]));
     for (const b of bridges) {
         if (visited.has(b.name)||!visited.has(b.entry)) invalid();
         const last=b.last||byName.get(b.exit),node=byName.get(b.name);
-        if (!last||visited.get(b.entry).has(host(last))) invalid();
+        if (!last) invalid();
         if (!!b.first!==!!b.via||!!b.last!==!!b.mirror) invalid();
         if (b.first && (b.first.name!==b.entry||!/^cc-via-\d+$/.test(b.via)||!groupByName.has(b.via))) invalid();
         if (b.last) {
@@ -87,8 +137,12 @@ window.CCRoutes=function(source,tr=(en)=>en,live={},edit=false) {
                 providers[b.mirror]?.override?.['dialer-proxy']!==(b.via||b.entry)) invalid();
         } else if (!direct.includes(last)||node?.['dialer-proxy']!==(b.via||b.entry)||
             node.server!==last.server||node.type!==last.type) invalid();
-        visited.set(b.name,new Set([...visited.get(b.entry),host(last)]));
-        if (active.has(b.entry)&&active.has(b.exit)) active.add(b.name);
+        // Old routes may already repeat a host or acquire a collision after
+        // a refresh. Keep them removable without breaking the whole page.
+        const path=visited.get(b.entry), end=hosts.get(b.exit);
+        visited.set(b.name,new Set([...path,end]));
+        if (conflicts.has(b.entry)||(end&&path.has(end))) conflicts.add(b.name);
+        else if (active.has(b.entry)&&active.has(b.exit)) active.add(b.name);
     }
     const entries=[...active].filter(name=>visited.get(name).size<hostCount);
     const groupIndex=groups.findIndex(g=>g.name===group);
@@ -280,18 +334,18 @@ window.CCRoutes=function(source,tr=(en)=>en,live={},edit=false) {
         .filter(n=>typeof n==='string'&&n&&!/[,\r\n]/.test(n)))]:[];
     const canUse=index>=0 && (!data.mode||data.mode==='rule');
     function use(name) {
-        if (!canUse||!choices.includes(name)||name===fallback) fail('Choose a different route.','Выберите другой маршрут.');
+        if (!canUse||!choices.includes(name)||conflicts.has(name)||name===fallback) fail('Choose a different route.','Выберите другой маршрут.');
         doc.setIn(['rules',index],'MATCH,'+name);
         return result(bridges.some(b=>b.name===name)||direct.some(n=>n.name===name)?name:'');
     }
     // A failed probe must leave the form reusable, including its original inventory.
     if (edit) return {attach,add,bridge,removeServer,removeBridge,use};
     const operation=key=>(...args)=>window.CCRoutes(source,tr,live,true)[key](...args);
-    return {direct,servers,bridges,group,members,feeds,active,attach:operation('attach'),entries,exits,checkLabel,canUse,fallback,choices,
+    return {direct,servers,bridges,group,members,feeds,active,hosts,hostCount,conflicts,attach:operation('attach'),entries,exits,checkLabel,canUse,fallback,choices,
         add:operation('add'),bridge:operation('bridge'),use:operation('use'),
         removeServer:operation('removeServer'),removeBridge:operation('removeBridge')};
 };
-window.CCServerList=function({E,tr,show,field,row,para,more,select,button,routes,openServer,refresh,apply}) {
+window.CCServerList=function({E,tr,show,field,row,para,more,select,button,routes,openServer,refresh,reloadRoutes,apply}) {
     const {direct,servers,bridges,group}=routes;
     const title=tr('Servers and bridges','Серверы и мосты');
     const card=(title,body,action)=>E('div',{class:'cc-endpoint'},[
@@ -315,6 +369,9 @@ window.CCServerList=function({E,tr,show,field,row,para,more,select,button,routes
         para(tr('Choose a node below by subscription and name. Start Concord to see live nodes. A missing node blocks its route until it returns.',
             'Узлы указаны ниже по имени подписки и сервера. Для загрузки запустите Concord. Если узел исчезнет, его маршрут будет заблокирован до возвращения.')),
         row(button(tr('Reload node list','Обновить список узлов'),refresh))));
+    if (routes.members.some(n=>!routes.hosts.get(n.name))) parts.push(para(tr(
+        'Nodes without a verified server address are excluded from bridges. Refresh the subscription or use a Clash YAML feed.',
+        'Узлы без подтверждённого адреса исключены из мостов. Обновите подписку или используйте подписку в формате Clash YAML.')));
     function inventory(title,cards) {
         if (cards.length<=4) return cards;
         const filter=E('input',{type:'search',placeholder:tr('Name or protocol','Имя или протокол')});
@@ -329,13 +386,16 @@ window.CCServerList=function({E,tr,show,field,row,para,more,select,button,routes
             remove(s.label,()=>routes.removeServer(s.label)));
     });
     parts.push(...inventory(tr('Saved servers','Сохранённые серверы'),hosts));
-    const saved=bridges.map(b=>card(b.name,routes.active.has(b.name)?tr('Traffic leaves through ','Выход через ')+b.exit:tr('Node unavailable','Узел недоступен'),
+    const saved=bridges.map(b=>card(b.name,routes.conflicts.has(b.name)?
+        tr('This saved route repeats a server. Switch its rules to another route and remove it.',
+            'В сохранённом маршруте повторяется сервер. Перенесите правила на другой маршрут и удалите этот мост.'):routes.active.has(b.name)?tr('Traffic leaves through ','Выход через ')+b.exit:tr('Node unavailable','Узел недоступен'),
         remove(b.name,()=>routes.removeBridge(b.name))));
     const items=inventory(tr('Saved bridges','Сохранённые мосты'),saved);
     if (routes.entries.length) {
         const choices=routes.entries;
         const box=E('div',{});
-        const entry=select(choices,choices[0],update);
+        const labels=names=>names.map(name=>[name,routes.hosts.get(name)?name+' · '+routes.hosts.get(name):name]);
+        const entry=select(labels(choices),choices[0],update);
         const preview=para('');
         const reverse=button(tr('Swap servers','Поменять местами'),()=>{
             const previous=entry.value;
@@ -345,10 +405,17 @@ window.CCServerList=function({E,tr,show,field,row,para,more,select,button,routes
             describe();
         });
         let exit;
-        const create=button(tr('Test and add bridge','Проверить и добавить мост'),()=>apply(routes.bridge(entry.value,exit.value)),true);
+        const create=button(tr('Test and add bridge','Проверить и добавить мост'),async()=>{
+            const from=entry.value, to=exit.value;
+            const current=routes.feeds.length?await reloadRoutes():routes;
+            if (!current.exits(from).includes(to))
+                throw new Error(tr('The route changed. Reload the node list and select two different servers.',
+                    'Маршрут изменился. Обновите список узлов и выберите два разных сервера.'));
+            return apply(current.bridge(from,to));
+        },true);
         function update(){
             const targets=routes.exits(entry.value);
-            exit=select(targets,targets.includes(exit?.value)?exit.value:targets[0],describe);
+            exit=select(labels(targets),targets.includes(exit?.value)?exit.value:targets[0],describe);
             box.replaceChildren(field(tr('2. Exit server','2. Сервер выхода'),exit));
             describe();
         }
@@ -363,12 +430,15 @@ window.CCServerList=function({E,tr,show,field,row,para,more,select,button,routes
             'Выберите входной сервер или готовый мост, затем выход. У каждого узла свой протокол. Для создания моста SSH и изменения на VPS не нужны.')),
             grid(field(tr('1. Server or bridge (dialer)','1. Сервер или мост (dialer)'),entry),box),preview,
             row(create,reverse));
-    } else items.push(para(tr('Add at least two nodes from a subscription, a VPS or the YAML proxies list.',
+    } else if (routes.hostCount===1) items.push(para(tr(
+        'Only one server address is available. Different ports or protocols on that server are not separate hops. Add a VPS or a subscription with another server.',
+        'Доступен один адрес сервера. Разные протоколы и порты на нём не образуют мост. Добавьте VPS или подписку с другим сервером.')));
+    else items.push(para(tr('Add at least two nodes from a subscription, a VPS or the YAML proxies list.',
         'Добавьте хотя бы два узла из подписки, своих VPS или раздела proxies в YAML.')));
     parts.push(section(tr('Bridges','Мосты'),...items));
     if (routes.choices.length && routes.canUse) {
         const change=button(tr('Apply route','Применить маршрут'),()=>apply(routes.use(target.value)));
-        const target=select(routes.choices,routes.fallback,v=>{change.disabled=v===routes.fallback;});
+        const target=select(routes.choices.filter(name=>name===routes.fallback||!routes.conflicts.has(name)),routes.fallback,v=>{change.disabled=v===routes.fallback;});
         change.disabled=true;
         parts.push(section(tr('Default route','Маршрут по умолчанию'),
             para(tr('Only unmatched traffic uses this route. Select the group to switch in MetaCubeXD. Earlier rules keep their priority.',

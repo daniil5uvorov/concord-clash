@@ -57,9 +57,15 @@ Open **Servers → Add VPS** and repeat the wizard for each host. Adding a host 
 3. Click **Test and add bridge**. Select the new path in **Lists** or **Default route**. A subscription added in Servers also has its own selector group. To change a secondary feed URL, edit its entry in `proxy-providers` in YAML.
 4. **Reload node list** reads Concord's current inventory. It does not force the provider to download a new subscription. Use the provider refresh in MetaCubeXD or wait for the configured interval.
 
+**One host, multiple protocols.** A VLESS node and a Hysteria 2 node at the same address are two ways to reach one server. They cannot form a bridge. LuCI compares the server address across subscriptions and local nodes, including every hop of an existing chain. Ports, node names and protocols do not distinguish servers. The picker recognizes equivalent IPv6 spellings, case differences, trailing DNS dots and IPv4-based sslip.io names. Different DNS aliases or IP addresses on the same machine can still appear separately. LuCI does not resolve every subscription name through DNS.
+
+![One address with two protocols](one-address.png)
+
+The **Servers** page reads the local provider cache in your authenticated LuCI session to match live names with addresses. These files can contain credentials. Use LuCI over HTTPS on a trusted network. Inline YAML providers and Clash YAML or JSON files up to 4 MiB directly under `providers/` and `proxy_providers/` work with the picker. Unsupported formats, ambiguous names and missing addresses are excluded. Check that the controller has loaded the feed. A saved route that starts repeating an address is flagged when you reload the list. Existing YAML and running rules stay in place until you change them.
+
 Names match exactly within each provider, including emoji and punctuation. The generated labels replace commas and slashes with full-width characters for use in rules. Concord loads a subscription exit from the existing provider cache, with a dialer override. Several exits from one feed can share that cache and the same dialer. An update that keeps the node name can change its address, port and credentials without recreating the bridge.
 
-A successful refresh that removes or renames a member leaves its selector empty. The selector uses `empty-fallback: REJECT` to prevent a direct connection. Choose a replacement by creating a new bridge and updating the rules that used the old one. A failed download can leave the last valid cache in use. The picker cannot identify two different names that point to the same physical host. Only use protocols supported by the installed bundle. Each distinct dialer and exit feed combination takes additional memory.
+A successful refresh that removes or renames a member leaves its selector empty. The selector uses `empty-fallback: REJECT` to prevent a direct connection. Choose a replacement by creating a new bridge and updating the rules that used the old one. A failed download can leave the last valid cache in use. Only use protocols supported by the installed bundle. Each distinct dialer and exit feed combination takes additional memory.
 
 ## Protocols and firewall
 
