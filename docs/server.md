@@ -42,11 +42,22 @@ Open **Servers → Add VPS** and repeat the wizard for each host. Adding a host 
 
 **Use both paths at once.** In rule mode, choose the direct Germany node under **Default route** and click **Apply route**. This changes the final `MATCH` rule. In **Lists**, add a domain list, choose **Moscow → Germany** as its target and save. Earlier rules retain priority. To switch interactively in MetaCubeXD, route a list or unmatched traffic to the selector group. The wizard uses **Proxy** for its own profiles and creates a separate **VPS routes** group with a unique name in a custom or subscription profile.
 
-**What runs where.** Each bridge is a separate outbound in `proxies`. Its `dialer-proxy` points to the preceding node or saved bridge. Creating a bridge needs no SSH session, port forwarding or new listener on either host. Each server must allow connections from the preceding hop, and each protocol must carry the next hop's transport. A successful HTTPS test checks a TCP request. Test UDP separately if needed.
+**What runs where.** A static exit gets a separate outbound in `proxies`. A subscription exit uses a provider with a `dialer-proxy` override. The dialer points to the preceding node, a pinned provider member or a saved bridge. Creating a bridge needs no SSH session, port forwarding or new listener on either host. Each server must allow connections from the preceding hop, and each protocol must carry the next hop's transport. A successful HTTPS test checks a TCP request. Test UDP separately if needed.
 
-**Limits.** Choose direct nodes defined in `proxies` or saved bridges as dialers. Dynamic subscription provider entries, realm nodes and manual dialer chains are outside the picker. The server count has no fixed application limit. Router memory, profile size and protocol support still matter. Route names may use up to 800 UTF-8 bytes. Keep the `# cc-vps` comment when editing YAML. It links the managed names to the profile.
+**Limits.** Choose individual subscription nodes, direct nodes in `proxies` or saved bridges as dialers. Static realm nodes and preconfigured manual dialer chains are outside the picker. The server count has no fixed application limit. Router memory, profile size and protocol support still matter. Route names may use up to 800 UTF-8 bytes. Keep the `# cc-vps` comment when editing YAML. It links the managed names to the profile.
 
 **Remove** deletes a server or bridge from the router profile only. Change any rules, dependent bridges or groups that reference it first. To remove a long chain, start with the last route. The VPS service continues to run.
+
+## Subscription nodes
+
+1. Start Concord with your existing profile. Open **Servers**. The first subscription from the wizard appears automatically. To keep several feeds, open **Add a subscription**, enter a unique name and an HTTPS Clash subscription URL, then click **Check and add**. The current rules, local lists and VPS hosts stay in place.
+2. Select a member at either end of a bridge. For example, choose **Home · Moscow** and **Travel · Berlin** from different providers. A named VPS works in either position. To add a third hop, use the saved bridge as the dialer.
+3. Click **Test and add bridge**. Select the new path in **Lists** or **Default route**. A subscription added in Servers also has its own selector group. To change a secondary feed URL, edit its entry in `proxy-providers` in YAML.
+4. **Reload node list** reads Concord's current inventory. It does not force the provider to download a new subscription. Use the provider refresh in MetaCubeXD or wait for the configured interval.
+
+Names match exactly within each provider, including emoji and punctuation. The generated labels replace commas and slashes with full-width characters for use in rules. Concord loads a subscription exit from the existing provider cache, with a dialer override. Several exits from one feed can share that cache and the same dialer. An update that keeps the node name can change its address, port and credentials without recreating the bridge.
+
+A successful refresh that removes or renames a member leaves its selector empty. The selector uses `empty-fallback: REJECT` to prevent a direct connection. Choose a replacement by creating a new bridge and updating the rules that used the old one. A failed download can leave the last valid cache in use. The picker cannot identify two different names that point to the same physical host. Only use protocols supported by the installed bundle. Each distinct dialer and exit feed combination takes additional memory.
 
 ## Protocols and firewall
 

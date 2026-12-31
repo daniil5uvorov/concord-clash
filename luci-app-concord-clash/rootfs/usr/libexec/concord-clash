@@ -5,6 +5,29 @@ cd "$base"
 fail() { echo "$*" >&2; exit 1; }
 free_kb() { df -k "$base" | awk 'END {print $(NF-2)}'; }
 note() { echo "$*" > "$home/progress"; }
+# Only count bytes that can actually be released on writable storage.
+storage_budget() {
+    reclaim=0
+    ram=0
+    [ -f "$core" ] && [ ! -L "$core" ] && [ ! -e "/rom$core" ] || return 0
+    [ "$(ls -ln "$core" | awk '{print $2}')" = 1 ] || return 0
+    reclaim=$(du -k "$core" | awk 'NR==1 {print $1}')
+    local tmp mem_kb pid rss
+    [ -r /proc/meminfo ] || return 0
+    tmp=$(df -k "$home" | awk 'END {print $(NF-2)}')
+    mem_kb=$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)
+    [ -n "$mem_kb" ] || return 0
+    # UPX also maps unpacked pages through shared memory. Recheck after stop.
+    for pid in $(pidof concord || :); do
+        [ "$(readlink "/proc/$pid/exe" || :)" = "$core" ] || continue
+        rss=$(awk '/^RssAnon:|^RssShmem:/ {sum+=$2} END {print sum+0}' "/proc/$pid/status" 2>/dev/null || :)
+        mem_kb=$((mem_kb + ${rss:-0}))
+        if [ -d "$home/ui" ]; then
+            mem_kb=$((mem_kb + $(du -sk "$home/ui" | cut -f1)))
+        fi
+    done
+    ram=$((tmp < mem_kb ? tmp : mem_kb))
+}
 status() {
     local running=false installed=false size=0 busy=false boot=false tun=false
     [ ! -c /dev/net/tun ] || tun=true
@@ -12,7 +35,8 @@ status() {
     (flock -n 8) 8>"$home/lock" || busy=true
     healthy && running=true
     if [ -x "$core" ] && check_arch "$core" 2>/dev/null; then installed=true; size=$(wc -c <"$core"); fi
-    printf '{"arch":"%s","firmware":"%s","lan":"%s","free":%s,"installed":%s,"size":%s,"running":%s,"busy":%s,"boot":%s,"tun":%s}\n' "$arch" "$DISTRIB_ARCH" "$(lan)" "$(free_kb)" "$installed" "$size" "$running" "$busy" "$boot" "$tun"
+    storage_budget
+    printf '{"reclaim":%s,"ram":%s,"arch":"%s","firmware":"%s","lan":"%s","free":%s,"installed":%s,"size":%s,"running":%s,"busy":%s,"boot":%s,"tun":%s}\n' "$reclaim" "$ram" "$arch" "$DISTRIB_ARCH" "$(lan)" "$(free_kb)" "$installed" "$size" "$running" "$busy" "$boot" "$tun"
 }
 wait_start() {
     "$svc" start || return 1
@@ -93,6 +117,15 @@ verify_route() {
     if [ -n "$1" ]; then
         case "$1" in *[!0-9A-F%]*) return 1;; esac
         [ "${#1}" -le 2400 ] && echo "$1" | grep -Eq '^(%[0-9A-F]{2})+$' || return 1
+        if [ "${2:-}" = provider ]; then
+            for i in $(seq 1 10); do
+                if curl -gfsS --noproxy '*' -m 2 -H "Authorization: Bearer $(cat secret)" \
+                    "http://$(cat "$home/ready"):9090/providers/proxies/$1" 2>/dev/null |
+                    jsonfilter -e '@.proxies[0].name' 2>/dev/null | grep -q .; then return 0; fi
+                sleep 1
+            done
+            return 1
+        fi
         curl -gfsS --noproxy '*' -m 20 -H "Authorization: Bearer $(cat secret)" \
             "http://$(cat "$home/ready"):9090/proxies/$1/delay?timeout=16000&url=https%3A%2F%2Fexample.org%2F" \
             2>/dev/null | jsonfilter -e '@.delay' 2>/dev/null | grep -Eq '^[1-9][0-9]*$'
@@ -120,7 +153,25 @@ apply() {
     fi
     note 'Проверяю профиль'
     render profile.tmp "$1" >"$home/candidate.yaml"
-    validate "$core" "$home/candidate.yaml"
+    was=0
+    healthy && was=1
+    # Running a second UPX instance for -t can exhaust a small router.
+    if [ "$was" = 1 ] && [ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -lt 49152 ] &&
+        grep -q ' upx$' build; then
+        if [ "${2:-}" = reload ]; then
+            # The live API parses the candidate before accepting the change.
+            echo '{"warnings":[]}' >"$home/check"
+        else
+            halt
+            if ! validate "$core" "$home/candidate.yaml"; then
+                restore_lists
+                "$svc" start
+                fail "Проверьте YAML профиля."
+            fi
+        fi
+    else
+        validate "$core" "$home/candidate.yaml"
+    fi
     if [ "${2:-}" = reload ]; then
         healthy && [ "$(cat mode)" = "$1" ] || fail "Состояние службы изменилось. Обновите страницу."
         note 'Применяю правила без остановки ядра'
@@ -137,8 +188,6 @@ apply() {
         cat "$home/check"
         return
     fi
-    was=0
-    healthy && was=1
     halt
     rm -f "$home/previous" "$home/previous.mode"
     [ ! -s profile.yaml ] || cp profile.yaml "$home/previous"
@@ -147,7 +196,7 @@ apply() {
     chmod 600 profile.yaml
     echo "$1" > mode
     note "Запускаю Concord"
-    if wait_start && { [ "${2:-}" != server ] || verify_route "${3:-}"; }; then
+    if wait_start && { [ "${2:-}" != server ] || verify_route "${3:-}" "${4:-}"; }; then
         if { [ "${2:-}" = server ] || [ "${2:-}" = remove ]; } && [ -s "$home/previous" ]; then
             cp "$home/previous" "$home/before-server.yaml"
             cp "$home/previous.mode" "$home/before-server.mode"
@@ -166,7 +215,27 @@ apply() {
     [ "${2:-}" != server ] || fail CC_VERIFY
     fail "Запуск не удался. Проверьте журнал и занятость портов."
 }
-install_core() {
+# On small flash devices neither two complete binaries nor a hard-link
+# rollback fit. Keep the verified old file in tmpfs during replacement.
+finish_stage() {
+    local rc=$?
+    trap - EXIT INT TERM
+    if [ "$swapping" = 1 ]; then
+        rm -f "$core.new" "$core"
+        if ! cp -p "$stage/previous" "$core" || ! cmp -s "$stage/previous" "$core"; then
+            echo "Restore failed. Backup: $stage/previous" >&2
+            exit 1
+        fi
+    fi
+    rm -rf "$stage"
+    if [ -e "$home/defer-ui" ]; then
+        rm -f "$home/defer-ui"
+        if [ "$restart" = 0 ] && ! compact_ui; then unpack_dashboard; fi
+    fi
+    if [ "$restart" = 1 ]; then wait_start || :; fi
+    exit "$rc"
+}
+install_core() (
     case "$arch" in aarch64|x86_64|armv7|i686) ;; *) fail "Архитектура не поддерживается" ;; esac
     case "$1" in popular|extended|full) ;; *) fail "Неизвестный набор протоколов" ;; esac
     requested=${2:-auto}
@@ -177,6 +246,8 @@ install_core() {
         *) fail "Неизвестный формат ядра" ;;
     esac
     free=$(free_kb)
+    storage_budget
+    staged=0
     needed=0
     selected=
     for packing in $formats; do
@@ -196,46 +267,106 @@ EOF
         if [ "$free" -ge "$needed" ]; then
             selected=$packing
             break
+        elif [ "$reclaim" -gt 0 ] && [ "$((free + reclaim))" -ge "$needed" ] &&
+            [ "$ram" -ge "$((needed + reclaim + 3072))" ]; then
+            selected=$packing
+            staged=1
+            break
         fi
     done
     [ "$needed" -gt 0 ] || fail "В этом выпуске нет подходящего ядра"
+    if [ -z "$selected" ] && [ "$((free+reclaim))" -ge "$needed" ]; then
+        fail 'Not enough temporary memory. The installed core was kept.'
+    fi
     [ -n "$selected" ] || fail "Мало места. Для установки нужно $needed КиБ."
-    trap 'rm -f "$core.new"' EXIT
+    candidate=$core.new
+    if [ "$staged" = 1 ]; then
+        stage=$(mktemp -d "$home/core.XXXXXX")
+        swapping=0
+        restart=0
+        candidate=$stage/next
+        trap finish_stage EXIT
+        trap 'exit 1' INT TERM
+        if healthy; then
+            halt
+            restart=1
+            # This cache is regenerated from the packaged dashboard at startup.
+            rm -rf "$home/ui"
+            : >"$home/defer-ui"
+        fi
+        for i in 1 2 3 4; do
+            storage_budget
+            [ "$ram" -lt "$((needed+reclaim+3072))" ] || break
+            sleep 1
+        done
+        [ "$ram" -ge "$((needed+reclaim+3072))" ] || fail 'Not enough temporary memory. The installed core was kept.'
+    else
+        trap 'rm -f "$core.new"' EXIT
+    fi
     note "Загружаю и проверяю ядро ($((bytes / 1024)) КиБ)"
     curl -fsSL --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 12 \
-        --max-time 300 --max-filesize "$bytes" -o "$core.new" "$asset" || fail "Не удалось получить ядро из GitHub Releases"
-    [ "$(wc -c <"$core.new")" -eq "$bytes" ] && [ "$(sha256sum "$core.new" | cut -d' ' -f1)" = "$sha" ] || fail "Ошибка SHA-256"
-    check_arch "$core.new"
-    chmod 755 "$core.new"
+        --max-time 300 --max-filesize "$bytes" -o "$candidate" "$asset" || fail "Не удалось получить ядро из GitHub Releases"
+    [ "$(wc -c <"$candidate")" -eq "$bytes" ] && [ "$(sha256sum "$candidate" | cut -d' ' -f1)" = "$sha" ] || fail "Ошибка SHA-256"
+    check_arch "$candidate"
+    chmod 755 "$candidate"
     if [ -s profile.yaml ]; then
         render profile.yaml "$(cat mode)" >"$home/candidate.yaml"
     else
         printf 'rules:\n  - MATCH,DIRECT\n' >"$home/candidate.yaml"
     fi
-    validate "$core.new" "$home/candidate.yaml"
     was=0
-    if healthy; then was=1; halt; fi
-    # Keep a hard link to the previous inode for a rollback without a second copy.
-    if [ -f "$core" ] && ! ln -f "$core" "$core.old"; then
-        [ "$was" = 0 ] || "$svc" start
-        fail "Не удалось сохранить предыдущее ядро"
-    fi
-    if ! mv -f "$core.new" "$core"; then
-        rm -f "$core.old"
-        [ "$was" = 0 ] || "$svc" start
-        fail "Ошибка замены ядра"
-    fi
-    if [ "$was" = 1 ] && ! wait_start; then
-        halt
-        mv -f "$core.old" "$core"
-        "$svc" start
-        fail "Новое ядро не запустилось. Возвращено прежнее."
+    if [ "$staged" = 1 ]; then
+        was=$restart
+        validate "$candidate" "$home/candidate.yaml"
+        storage_budget
+        [ "$ram" -ge "$((reclaim+4096))" ] || fail 'Not enough temporary memory. The installed core was kept.'
+        cp -p "$core" "$stage/previous" && cmp -s "$core" "$stage/previous" || fail 'Cannot preserve the installed core.'
+        swapping=1
+        rm -f "$core"
+        cp -p "$candidate" "$core.new" && cmp -s "$candidate" "$core.new" &&
+            mv "$core.new" "$core" || fail 'Could not replace the core. Restoring the previous version.'
+        rm -f "$candidate"
+        if [ "$was" = 1 ] && ! wait_start; then
+            halt
+            fail 'Could not replace the core. Restoring the previous version.'
+        fi
+        restart=0
+        swapping=0
+    else
+        if healthy; then was=1; fi
+        if [ "$was" = 1 ] && [ "$selected" = upx ] && [ -r /proc/meminfo ] &&
+            [ "$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo)" -lt 49152 ]; then
+            halt
+            if ! validate "$candidate" "$home/candidate.yaml"; then
+                "$svc" start
+                fail "Проверьте YAML профиля."
+            fi
+        else
+            validate "$candidate" "$home/candidate.yaml"
+            [ "$was" = 0 ] || halt
+        fi
+        # Keep a hard link to the previous inode for a rollback without a second copy.
+        if [ -f "$core" ] && ! ln -f "$core" "$core.old"; then
+            [ "$was" = 0 ] || "$svc" start
+            fail "Не удалось сохранить предыдущее ядро"
+        fi
+        if ! mv -f "$core.new" "$core"; then
+            rm -f "$core.old"
+            [ "$was" = 0 ] || "$svc" start
+            fail "Ошибка замены ядра"
+        fi
+        if [ "$was" = 1 ] && ! wait_start; then
+            halt
+            mv -f "$core.old" "$core"
+            "$svc" start
+            fail "Новое ядро не запустилось. Возвращено прежнее."
+        fi
     fi
     echo "$1 $selected" >build
     tag=${asset%/*}
     echo "${tag##*/} $sha" >core.version
     rm -f "$core.old"
-}
+)
 run() {
     case "$1" in
         server-tools|server-prepare|server-deploy)
@@ -247,7 +378,7 @@ run() {
             esac ;;
         server-apply)
             [ "$(awk 'NR==1 {print $1}' build)" = "$3" ] || fail CC_BUNDLE
-            apply "$2" server "${5:-}"
+            apply "$2" server "${5:-}" "${6:-}"
             if [ -n "${4:-}" ] && [ "$(cat "$home/server/id" 2>/dev/null)" = "$4" ]; then
                 rm -f "$home/server/done"
             fi ;;
@@ -267,6 +398,7 @@ run() {
             fi
             modprobe tun || :
             [ -c /dev/net/tun ] || fail "Модуль TUN недоступен для этой прошивки" ;;
+        dashboard) unpack_dashboard ;;
         apply) apply "$2" ;;
         reload) apply "$2" reload ;;
         install)
@@ -300,6 +432,19 @@ case "${1:-}" in
     lists-page)
         case "${2:-}" in ''|*[!0-9]*) exit 2 ;; esac
         list_archive | dd iflag=fullblock bs=16384 skip="$2" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"' ;;
+    providers-page)
+        case "${2:-}" in ''|*[!0-9]*) exit 2 ;; esac
+        [ -s "$home/ready" ] || exit 1
+        # The controller exposes names and state here, never the subscription URL.
+        if [ "$2" = 0 ]; then
+            inventory=$(mktemp "$home/nodes.XXXXXX")
+            trap 'rm -f "$inventory"' EXIT
+            curl -fsS --noproxy '*' -m 6 --max-filesize 4194304 -H "Authorization: Bearer $(cat secret)" \
+                "http://$(cat "$home/ready"):9090/providers/proxies" -o "$inventory"
+            mv "$inventory" "$home/nodes"
+        fi
+        dd if="$home/nodes" bs=16384 skip="$2" count=1 2>/dev/null | hexdump -v -e '1/1 "%02x"'
+        if [ "$((($2+1)*16384))" -gt "$(wc -c <"$home/nodes")" ]; then rm -f "$home/nodes"; fi ;;
     profile-page)
         case "${2:-}" in ''|*[!0-9]*) exit 2 ;; esac
         [ -s profile.yaml ] || exit 0

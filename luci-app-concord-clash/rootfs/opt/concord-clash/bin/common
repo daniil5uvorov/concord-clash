@@ -65,3 +65,17 @@ sync_lists() {
         mv -f "$home/lst/${file##*/}.new" "$home/lst/${file##*/}"
     done
 }
+
+# Keep the bundled assets compressed until first use on 128 MiB routers.
+compact_ui() {
+    awk '/^MemTotal:/ {found=1; small=($2<147456)} END {exit !(found && small)}' /proc/meminfo
+}
+# During a RAM-backed upgrade, expand the dashboard after freeing the backup.
+unpack_dashboard() (
+    cd "$home"
+    if ! sha256sum -c ui.sha >/dev/null 2>&1 || [ ! -s ui/index.html ]; then
+        rm -rf ui
+        tar -xzof "$base/ui.tar.gz"
+        sha256sum "$base/ui.tar.gz" >ui.sha
+    fi
+)

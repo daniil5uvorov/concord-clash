@@ -25,7 +25,7 @@ const bundles = () => ({
     full: ['Full', tr('Extended plus VMess, Trojan, HTTP, SOCKS5, SSH, SSR, Hysteria, Gost Relay, Snell and ShadowQUIC.','Всё из Extended плюс VMess, Trojan, HTTP, SOCKS5, SSH, SSR, Hysteria, Gost Relay, Snell и ShadowQUIC.')]
 });
 
-function coreChoice(text, arch, category, freeKiB, override) {
+function coreChoice(text, arch, category, freeKiB, override, budget={}) {
     const sizes = {};
     for (const row of text.trim().split('\n')) {
         const [target, , packing, size, , url] = row.split(' ');
@@ -37,11 +37,15 @@ function coreChoice(text, arch, category, freeKiB, override) {
     if (!sizes.raw && !sizes.upx) return null;
     // Keep the installed core for rollback until the new one starts.
     const required = bytes => Math.ceil(bytes / 1024) + 1024;
+    const reclaim=budget.reclaim||0;
+    const canStage=bytes=>reclaim>0 && required(bytes)<=freeKiB+reclaim &&
+        (budget.ram||0)>=reclaim+Math.ceil(bytes/1024)+4096;
     const canSwitch = !!(sizes.raw && sizes.upx);
-    const automatic = sizes.raw && (!sizes.upx || required(sizes.raw) <= freeKiB) ? 'raw' : 'upx';
+    const automatic = sizes.raw && (!sizes.upx || required(sizes.raw) <= freeKiB || canStage(sizes.raw)) ? 'raw' : 'upx';
     const packing = canSwitch && override ? override : automatic;
     const bytes = sizes[packing];
-    return {packing, bytes, canSwitch, missing: Math.max(0, required(bytes) - freeKiB)};
+    const staged=required(bytes)>freeKiB && canStage(bytes);
+    return {packing, bytes, canSwitch, staged, missing: staged?0:Math.max(0, required(bytes) - freeKiB)};
 }
 
 function dashboard(host, secret) {
@@ -126,7 +130,7 @@ function profileModel(source,files=new Map(),lan='127.0.0.1',transport='lan') {
     const rules = data.rules || [];
     if (!Array.isArray(rules) || rules.some(v=>typeof v!=='string')) throw new Error(tr('The YAML profile needs a rules array.','В YAML нужен список rules.'));
     const providers = data['rule-providers'] || {};
-    const targets = [...new Set([...(data['proxy-groups']||[]).map(g=>g.name),'DIRECT','REJECT',
+    const targets = [...new Set([...(data['proxy-groups']||[]).filter(g=>!g.hidden||!/^cc-via-/.test(g.name)).map(g=>g.name),'DIRECT','REJECT',
         ...(data.proxies||[]).map(p=>p.name)])].filter(n=>typeof n==='string' && !/[,\r\n]/.test(n));
     const links = new Map(), disabled = new Map(JSON.parse(source.match(/^# cc-disabled: (.*)$/m)?.[1] || '[]'));
     const lists = [];
@@ -378,6 +382,8 @@ const updateMessages=new Map([
     ['Could not download the update. Check internet access and try again.','Ошибка загрузки. Проверьте подключение к интернету и повторите попытку.'],
     ['The update signature is invalid. No updates were installed.','Подпись не прошла проверку. Обновления не установлены.'],
     ['A previous core backup needs attention.','Найдена резервная копия ядра после прерванного обновления.'],
+    ['Not enough temporary memory. The installed core was kept.','Недостаточно временной памяти. Установленное ядро сохранено.'],
+    ['Could not replace the core. Restoring the previous version.','Не удалось заменить ядро. Возвращаем прежнюю версию.'],
     ['Cannot preserve the installed core.','Не удалось сохранить установленное ядро.'],
     ['The APK signature is invalid.','Подпись APK не прошла проверку.'],
     ['IPK checksum mismatch.','Контрольная сумма IPK не совпадает.'],
@@ -528,6 +534,7 @@ return view.extend({
                         notify(stage[args[0]]||detail); continue;
                     }
                     if (code !== '0') throw new Error(detail || tr('The operation failed. Check the log.','Не удалось выполнить операцию. Проверьте журнал.'));
+                    if (args[0]==='dashboard') { notify(''); return; }
                     if (args[0]?.startsWith('update-') || ['server-prepare','server-tools','server-deploy'].includes(args[0])) {
                         notify('');
                         return JSON.parse(detail);
@@ -620,7 +627,7 @@ return view.extend({
                 for (const [key, radio, label, size] of cards) {
                     radio.checked = key === id;
                     label.classList.toggle('cc-selected', radio.checked);
-                    const candidate = coreChoice(catalog, info.arch, key, info.free, override);
+                    const candidate = coreChoice(catalog, info.arch, key, info.free, override, info);
                     size.textContent = candidate ? mib(candidate.bytes) : tr('Unavailable','Недоступно');
                     if (radio.checked) file = candidate;
                 }
@@ -636,6 +643,8 @@ return view.extend({
                 const message = [architectures[info.arch] + ' · ' + formatName(file.packing) + ' · ' + mib(file.bytes)];
                 if (!file.canSwitch) message.push(tr('This architecture supports only one format.','Для этой архитектуры доступен только один формат.'));
                 else if (!override && upx.checked) message.push(tr('UPX selected automatically because space is limited.','UPX выбран автоматически. Для несжатого ядра мало места.'));
+                if (file.staged) message.push(tr('The old core will be backed up in RAM. Keep the router powered on until the update finishes.',
+                    'Предыдущее ядро сохранится в ОЗУ. Не выключайте питание до завершения обновления.'));
                 if (file.missing) {
                     const shortfall = file.missing < 1024 ? file.missing + tr(' KiB',' КиБ') : (Math.ceil(file.missing * 10 / 1024) / 10) + tr(' MiB',' МиБ');
                     message.push(tr('You need another ','Не хватает ') + shortfall + tr(' including the 1 MiB reserve.',' с учётом запаса 1 МиБ.'));
@@ -1071,20 +1080,27 @@ return view.extend({
             await tick();
         }
         let pageVersion=0;
-        async function serverRoutes(){
+        async function serverRoutes(withMembers=false){
             if (dirty) throw new Error(tr('Save or discard your draft first.','Сначала сохраните или отмените изменения.'));
             if (!window.CCYaml) await loadScript('/luci-static/resources/view/concord-clash/yaml.js');
-            if (!window.CCRoutes) await loadScript('/luci-static/resources/view/concord-clash/routes.js?v=1');
-            return window.CCRoutes(profile,tr);
+            if (!window.CCRoutes) await loadScript('/luci-static/resources/view/concord-clash/routes.js?v=2');
+            let live={};
+            if (withMembers&&info.running&&profile.includes('proxy-providers')) {
+                try { live=JSON.parse(await readPages('providers-page')).providers||{}; }
+                catch (_) { /* Static servers remain usable while the controller is offline. */ }
+            }
+            return window.CCRoutes(profile,tr,live);
         }
-        async function applyRoute({text,target},scope=mode.trim(),token='-') {
+        async function applyRoute({text,target,provider},scope=mode.trim(),token='-') {
             if (await readProfile()!==profile) throw new Error(tr('Profile changed. Reload the page.','Профиль изменился. Обновите страницу.'));
             if (!profile && scope!=='local' && !window.confirm(tr('Apply to Wi-Fi and wired devices?','Применить для Wi-Fi и LAN?'))) return;
             await writeProfile(text);
-            if (!target) return action('server-remove',scope);
-            const encoded=Array.from(new TextEncoder().encode(target),b=>'%'+b.toString(16).padStart(2,'0').toUpperCase()).join('');
-            try { await action('server-apply',scope,active,token,encoded); }
+            if (!target&&!provider) return action('server-remove',scope);
+            const encoded=Array.from(new TextEncoder().encode(provider||target),b=>'%'+b.toString(16).padStart(2,'0').toUpperCase()).join('');
+            try { await action('server-apply',scope,active,token,encoded,provider?'provider':'route'); }
             catch(e) {
+                if (provider&&e.message.startsWith('CC_VERIFY')) throw new Error(tr('No nodes loaded. Check the URL and bundle. The previous profile was restored.',
+                    'Узлы не загрузились. Проверьте ссылку и набор протоколов. Предыдущий профиль восстановлен.'));
                 if (e.message.startsWith('CC_VERIFY')) throw new Error(tr('The new route failed its HTTPS test. The previous profile was restored. Check the ports and both protocols.',
                     'Новый маршрут не прошёл проверку HTTPS. Предыдущий профиль восстановлен. Проверьте порты и протоколы.'));
                 throw e;
@@ -1106,7 +1122,7 @@ return view.extend({
         async function navigate(id, pendingLink) {
             if (pendingLink===undefined) flush();
             const version=++pageVersion;
-            const routes=id==='servers'?await serverRoutes():null;
+            const routes=id==='servers'?await serverRoutes(true):null;
             const m=['lists','settings','subscription'].includes(id) && draft ? await modelForDraft() : null;
             if (version!==pageVersion) return;
             if (!m && ['lists','settings'].includes(id)) throw new Error(tr('Paste a YAML profile or discard your changes.','Вставьте YAML или отмените изменения.'));
@@ -1118,7 +1134,7 @@ return view.extend({
             }
             flush=()=>{};
             const original=draft;
-            if (id==='servers') return window.CCServerList({E,tr,show,field,row,para,more,select,button,routes,openServer,apply:applyRoute});
+            if (id==='servers') return window.CCServerList({E,tr,show,field,row,para,more,select,button,routes,openServer,refresh:()=>navigate('servers'),apply:applyRoute});
             if (id==='home') return home();
             if (id==='kernel') return chooseCore();
             if (id==='logs') return journal();
@@ -1148,14 +1164,15 @@ return view.extend({
                 const link=E('input',{type:'password',autocomplete:'off',autocapitalize:'none',spellcheck:'false',inputmode:'url',placeholder:'https://…'});
                 const dataUrl=m?.url||'';
                 const custom=profile && !dataUrl;
-                let replaceApproved=false;
+                if (custom&&!window.CCRoutes) await loadScript('/luci-static/resources/view/concord-clash/routes.js?v=2');
+                if (version!==pageVersion) return;
                 link.value=pendingLink??dataUrl;
                 link.oninput=changed;
                 show(profile?tr('Subscription','Подписка'):tr('2 of 2 · Connect a subscription','2 из 2 · Подключите подписку'),
                     ...(!profile?[para('Concord · '+(bundles()[active]?.[0]||tr('Installed','Установлено'))+' · '+mib(info.size))]:[]),
                     para(m?.url?tr('Changing this link keeps your lists and settings.','При смене ссылки сохраняются списки и настройки.'):tr('Paste an HTTPS link to a Clash subscription. Its servers will appear in the Proxy group.','Вставьте HTTPS-ссылку на подписку Clash. Узлы появятся в группе Proxy.')),
-                    ...(custom?[para(tr('Your current profile uses custom YAML. Pasting a subscription creates a new profile and replaces its settings.',
-                        'Сейчас используется собственный YAML. Подписка заменит профиль вместе с настройками.'))]:[]),
+                    ...(custom?[para(tr('Adding a subscription keeps your servers and rules. Choose its group in Lists or use individual nodes in Servers.',
+                        'Серверы и правила сохранятся. Выберите группу подписки в «Списках» или отдельные узлы в «Серверах».'))]:[]),
                     field(tr('Subscription URL','Адрес подписки'),link),
                     ...(!profile?coverageFields():[
                         more(tr('Where do I find this link?','Где взять ссылку?'),
@@ -1169,14 +1186,9 @@ return view.extend({
                     if (!link.value.trim() && !dataUrl) {draft=original;return;}
                     if (dataUrl) {m.url=link.value.trim();draft=m.url===dataUrl && !m.migrate ? original : acceptModel(m);}
                     else if (link.value.trim()) {
-                        const next=subscription(link.value.trim());
-                        if (custom && !replaceApproved && !window.confirm(tr('Replace this custom YAML profile with the subscription?',
-                            'Заменить собственный YAML профилем подписки?'))) {
-                            link.value='';
-                            throw new Error(tr('Your custom profile was kept.','Исходный профиль сохранён.'));
-                        }
-                        replaceApproved=true;
-                        draft=next;
+                        const url=link.value.trim();
+                        subscription(url);
+                        draft=custom?window.CCRoutes(original,tr).attach('subscription',url).text:subscription(url);
                     }
                     else throw new Error(tr('Enter a subscription URL.','Вставьте ссылку на подписку.'));
                 };
@@ -1235,8 +1247,8 @@ return view.extend({
             }
             const controls=row(check,...(info.installed?[both]:[]));
             box.append(E('h4',{},tr('Updates','Обновления')),current,controls,report,
-                para(tr('Updates use the signed feed. Updating a running core briefly interrupts connections. Your profile, bundle and compression setting are kept.',
-                    'Обновления из подписанного источника сохраняют профиль, набор протоколов и сжатие. При замене работающего ядра связь ненадолго прервётся.')));
+                para(tr('Updates use the signed feed. Your profile, bundle and compression setting are kept. Keep the router powered on. On small routers the service may pause during the download.',
+                    'Обновления из подписанного источника сохраняют профиль, набор протоколов и сжатие. Не выключайте питание. При нехватке места служба приостановится на время загрузки.')));
             if (!installedVersions) installedVersions=call('local-versions').then(JSON.parse);
             installedVersions.then(values=>draw(checkedVersions||values)).catch(e=>{
                 installedVersions=null;
@@ -1245,9 +1257,21 @@ return view.extend({
             return box;
         }
         async function panel() {
-            const secret = (await read('secret')).trim();
-            if (!secret) throw new Error(tr('Cannot read the dashboard key.','Нет доступа к ключу панели.'));
-            window.open(dashboard(info.lan,secret), '_blank','noopener,noreferrer');
+            // Open synchronously so mobile browsers keep the user's click while
+            // a small router extracts the bundled dashboard in the background.
+            const popup=window.open('about:blank','_blank');
+            if (!popup) throw new Error(tr('Allow pop-ups for LuCI to open MetaCubeXD.','Разрешите всплывающие окна для LuCI, чтобы открыть MetaCubeXD.'));
+            popup.opener=null;
+            popup.document.body.textContent=tr('Opening MetaCubeXD…','Открываю MetaCubeXD…');
+            try {
+                const secret = (await read('secret')).trim();
+                if (!secret) throw new Error(tr('Cannot read the dashboard key.','Нет доступа к ключу панели.'));
+                await action('dashboard');
+                if (!popup.closed) popup.location.replace(dashboard(info.lan,secret));
+            } catch (e) {
+                popup.close();
+                throw e;
+            }
         }
         function home() {
             if (editor) { editor.destroy(); editor = null; }

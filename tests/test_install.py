@@ -77,3 +77,37 @@ case "${1:-}" in"""))
         self.install(1027, 'upx', success=False)
         self.assertEqual((self.root / 'concord').stat().st_size, 2049)
         self.assertEqual((self.root / 'build').read_text(), 'popular raw\n')
+
+    def constrained(self, startup="return 0", memory=32000):
+        self.install(1027, 'upx')
+        src = self.root / 'install'
+        hooks = """
+storage_budget() { reclaim=4; ram=%s; }
+curl() {
+    while [ "$1" != -o ]; do shift; done
+    cp "${3##*/}" "$2"
+}
+healthy() { return 0; }
+halt() { :; }
+unpack_dashboard() { :; }
+wait_start() { %s; }
+""" % (memory,startup)
+        src.write_text(src.read_text().replace('case "${1:-}" in', hooks+'case "${1:-}" in'))
+
+    def test_ram_staging_when_only_one_core_fits(self):
+        self.constrained()
+        self.assertEqual(self.install(1024, 'raw'), 'popular raw')
+        self.assertEqual((self.root/'concord').stat().st_size,2049)
+        self.assertFalse(list(self.root.glob('core.??????')))
+
+    def test_ram_startup_rollback(self):
+        self.constrained('return 1')
+        self.install(1024, 'raw', success=False)
+        self.assertEqual((self.root/'concord').stat().st_size,1024)
+        self.assertEqual((self.root/'build').read_text(),'popular upx\n')
+        self.assertFalse(list(self.root.glob('core.??????')))
+
+    def test_low_ram_refuses_before_swap(self):
+        self.constrained(memory=1)
+        self.install(1024, 'raw', success=False)
+        self.assertEqual((self.root/'concord').stat().st_size,1024)

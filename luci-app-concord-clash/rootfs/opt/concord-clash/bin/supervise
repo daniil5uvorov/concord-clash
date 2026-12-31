@@ -31,10 +31,11 @@ mode=$(cat "$base/mode")
 render "$base/profile.yaml" "$mode" > config.new
 mv config.new config.yaml
 # A real directory inside the home is mandatory for Concord's file server.
-if ! sha256sum -c ui.sha >/dev/null 2>&1 || [ ! -s ui/index.html ]; then
+if [ -f "$home/defer-ui" ] || compact_ui; then
     rm -rf ui
-    tar -xzof "$base/ui.tar.gz"
-    sha256sum "$base/ui.tar.gz" >ui.sha
+    mkdir -p ui
+else
+    unpack_dashboard
 fi
 if grep -qx '# cc-cache: disk' "$base/profile.yaml"; then
     for dir in providers proxy_providers ruleset; do

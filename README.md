@@ -40,11 +40,13 @@ Choose **Set up your VPS** in the wizard or Overview. Use Ubuntu Server 22.04, 2
 
 ### Connect multiple servers
 
-Open **Servers → Add VPS** for each host. Your current rules, subscription and device settings stay in place. Choose a server and protocol at each end of a bridge, then click **Test and add bridge**. Concord handles the connection on the router. Each server also remains available directly.
+Open **Servers → Add VPS** for each host or **Servers → Add a subscription** for each HTTPS feed. Choose individual live nodes from the same or different subscriptions and combine them with your own servers. Your current rules, subscription and device settings stay in place. Choose a server and protocol at each end of a bridge, then click **Test and add bridge**. Concord handles the connection on the router. Each server also remains available directly.
 
 For example, use **Germany** as the default exit and send selected domains through **Moscow → Germany** in **Lists**. Use **Swap servers** to create the reverse direction, or choose a saved bridge as the dialer to extend it to a third server. [Route examples and requirements](docs/server.md#servers-and-bridges).
 
 ![Three servers with direct access, two bridges and a longer route in LuCI](docs/servers.png)
+
+Subscription nodes are identified by their provider and exact name. Changes to ports, addresses and credentials follow the feed. A removed node blocks the affected route after a successful refresh. [How to use subscription bridges](docs/server.md#subscription-nodes).
 
 ## Update from LuCI
 
@@ -121,7 +123,7 @@ Use **Change core** to change the format of an existing installation. Updating t
 
 The installer checks the firmware architecture and BusyBox ELF header, then verifies the downloaded executable. The stable installer excludes MIPS, ARMv5, ARMv6 and Pentium MMX. A standalone [mipsel_24kc preview](https://github.com/daniil5uvorov/concord-openwrt/releases/tag/mipsel-preview-1) is available for testing. A 64-bit CPU can run 32-bit firmware, so the firmware ABI determines the file.
 
-The LuCI package pins the URLs, sizes and SHA-256 digests of the core release. A replacement needs room for the entire new file plus 1 MiB. The previous binary is retained while an active service restarts. UPX reduces flash usage, but the process needs RAM to unpack. The dashboard uses about 8 MiB of RAM when extracted. The [core repository](https://github.com/daniil5uvorov/concord-openwrt) also publishes uncompressed binaries for ARM64 and x86-64.
+The LuCI package pins the URLs, sizes and SHA-256 digests of the core release. If two cores cannot fit side by side, the updater can [stage the replacement and rollback copy in RAM](docs/feed.md#small-routers). The installed file still needs to fit with 1 MiB left over. Keep the router powered on until completion. UPX reduces flash usage, but the process needs RAM to unpack. The dashboard uses about 8 MiB of RAM when extracted. On 128 MiB routers, open it from Overview after each service restart to unpack it on demand. The [core repository](https://github.com/daniil5uvorov/concord-openwrt) also publishes uncompressed binaries for ARM64 and x86-64.
 
 ## Network behavior
 

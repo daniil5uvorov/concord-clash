@@ -6,7 +6,7 @@ Concord Clash runs on OpenWrt 24.10 and 25.12 with fw4. [Browse the wizard and a
 | --- | --- |
 | Service and dashboard | Start, stop, automatic startup, health and architecture, bundled MetaCubeXD with a per-router secret, on-demand updates for the app and core. |
 | Your own VPS | [Set up Ubuntu Server or Debian](server.md), check the SSH host key, generate random ports and a Hysteria 2 hopping range, select the initial protocol, test the connection and restore a previous profile. |
-| Servers and bridges | [Add multiple named servers](server.md#servers-and-bridges), connect any pair with Concord `dialer-proxy`, extend a saved path, and use direct or bridged routes in lists and the default rule. |
+| Servers and bridges | [Add multiple named servers](server.md#servers-and-bridges), combine them with [live nodes from multiple subscriptions](server.md#subscription-nodes), connect any pair with Concord `dialer-proxy`, extend a saved path, and use direct or bridged routes in lists and the default rule. |
 | Configuration | Subscription or Ace YAML editor. Save and restart, compatible live reload, chunked writes, validation and fallback to the previous profile on startup failure. |
 | Local lists | Create, edit, rename, delete, order, disable and route domain or IPv4 text files. Import TXT. The editor manages ordinary file providers under `./lst/`. Multi-rule mappings stay in YAML. |
 | Existing profiles | The form migrates v0.1.4 inline cc-* lists on save. Third-party inline and remote providers retain their original format. Supply referenced local files when copying a profile between routers. |
@@ -15,7 +15,7 @@ Concord Clash runs on OpenWrt 24.10 and 25.12 with fw4. [Browse the wizard and a
 | IP exceptions | The extra file is `lst/fakeip-whitelist-ipcidr.txt`. Local non-DIRECT IP lists can join the capture set on save. Source and destination rules can also be expressed directly in YAML. In restricted capture mode, real destinations outside the set bypass the engine. |
 | Providers | Browser-editable interval, optional device headers, RAM by default or persistent standard cache folders. Provider downloads and node selection are handled by Concord. |
 | Logs | Controller traffic stream with filters and bounded rotation in RAM. Turning off recording sets `log-level: silent` and stops the collector. It preserves earlier entries. Service diagnostics are separate. |
-| Updating | Overview offers separate app and core updates, an optional preview, and Update all. The core picker uses the newest verified catalog saved locally. Automatic release builds do not upgrade running routers. See [update behavior](feed.md#updating-from-the-app). |
+| Updating | Overview offers separate app and core updates, an optional preview, and Update all. The core picker uses the newest verified catalog saved locally. Automatic release builds do not upgrade running routers. Tight flash can use RAM for rollback. See [update behavior](feed.md#updating-from-the-app). |
 
 ## Migrating a profile
 

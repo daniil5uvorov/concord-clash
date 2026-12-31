@@ -73,6 +73,18 @@ download_update() {
     curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 100 \
         --retry 1 --max-filesize "$3" -o "$2" "$feed/$1" || fail 'Could not download the update. Check internet access and try again.'
 }
+fetch_updates() {
+    download_update opkg/updates "$work/updates" 65536
+    download_update opkg/updates.sig "$work/updates.sig" 4096
+    # A release can reach the two CDN cache entries at different times.
+    if ! usign -V -p "$base/keys/opkg.pub" -m "$work/updates" -x "$work/updates.sig" >/dev/null 2>&1; then
+        local retry
+        retry=$(date +%s)
+        download_update "opkg/updates?sync=$retry" "$work/updates" 65536
+        download_update "opkg/updates.sig?sync=$retry" "$work/updates.sig" 4096
+    fi
+    verify_updates
+}
 verify_updates() {
     usign -V -p "$base/keys/opkg.pub" -m "$work/updates" -x "$work/updates.sig" >/dev/null 2>&1 ||
         fail 'The update signature is invalid. No updates were installed.'
@@ -98,14 +110,34 @@ restore_core() {
     if [ "$core" -ef "$core.keep" ]; then rm -f "$core.keep"; else mv -f "$core.keep" "$core"; fi
     mv -f "$base/build.keep" "$base/build"
 }
-update_app() {
-    local file rc=0
+finish_app() {
+    local result=$?
+    trap - EXIT INT TERM
+    if [ -f "$work/dashboard.keep" ]; then
+        if [ ! -s "$base/ui.tar.gz" ]; then
+            cp -p "$work/dashboard.keep" "$base/ui.tar.gz" &&
+                cmp -s "$work/dashboard.keep" "$base/ui.tar.gz" || exit 1
+        fi
+        rm -f "$work/dashboard.keep"
+    fi
+    if [ "$paused" = 1 ]; then wait_start || fail 'The application was installed but Concord did not restart.'; fi
+    exit "$result"
+}
+update_app() (
+    local file rc=0 paused=0
+    trap finish_app EXIT
+    trap 'exit 1' INT TERM
+    if compact_ui && healthy; then
+        halt
+        paused=1
+        rm -rf "$home/ui"
+    fi
     note 'Downloading the signed application package'
     if command -v apk >/dev/null; then
         file=$package-$next_app.apk
         mkdir "$work/trust"
         cp "$base/keys/apk.pem" "$work/trust/concord-clash.pem"
-        download_update apk/packages.adb "$work/packages.adb" 524288
+        download_update "apk/packages.adb?release=$next_app" "$work/packages.adb" 524288
         download_update "apk/$file" "$work/$file" 16777216
         apk --keys-dir "$work/trust" verify "$work/packages.adb" "$work/$file" >/dev/null ||
             fail 'The APK signature is invalid.'
@@ -114,25 +146,34 @@ update_app() {
         file=${package}_${next_app}_all.ipk
         download_update "opkg/$file" "$work/$file" 16777216
         [ "$(sha256sum "$work/$file" | cut -d' ' -f1)" = "$ipk_sha" ] || fail 'IPK checksum mismatch.'
+        # opkg checks the full installed size even on upgrade. Temporarily
+        # release the packaged dashboard without bypassing its space check.
+        if [ "$(free_kb)" -lt 4096 ] && [ -f "$base/ui.tar.gz" ] &&
+            [ ! -L "$base/ui.tar.gz" ] && [ ! -e "/rom$base/ui.tar.gz" ]; then
+            cp -p "$base/ui.tar.gz" "$work/dashboard.tmp" &&
+                cmp -s "$base/ui.tar.gz" "$work/dashboard.tmp" ||
+                fail 'Not enough temporary memory. The installed core was kept.'
+            mv "$work/dashboard.tmp" "$work/dashboard.keep"
+            rm "$base/ui.tar.gz"
+        fi
         set -- opkg install "$work/$file"
     fi
     note 'Updating the LuCI application'
     preserve_core
     "$@" >"$work/packages.log" 2>&1 || rc=$?
     restore_core
+    rm -f "$work/$file" "$work/packages.adb"
     if [ "$rc" != 0 ] || [ "$(installed_app)" != "$next_app" ]; then
         echo 'The package manager did not install the requested version.' >&2
         tail -c 1000 "$work/packages.log" >&2
         exit 1
     fi
-}
+)
 perform_update() (
     work=$(mktemp -d "$home/update.XXXXXX")
-    trap 'rm -rf "$work"' EXIT
+    trap '[ -f "$work/dashboard.keep" ] || rm -rf "$work"' EXIT
     note 'Checking the signed update feed'
-    download_update opkg/updates "$work/updates" 65536
-    download_update opkg/updates.sig "$work/updates.sig" 4096
-    verify_updates
+    fetch_updates
     inspect_updates "$work/catalog" "$next_app"
     if [ "$1" = update-check ]; then
         printf '["%s","%s","%s","%s",%s]\n' "$current_app" "$current_core" "$next_app" "$next_core" "$core_change"

@@ -1,5 +1,19 @@
 # Verification
 
+## LuCI v0.4.0
+
+### Small router lab
+
+Run `sh tests/small-router.sh` from the repository root with QEMU, Docker, curl, shasum and OpenSSH available. The script checks the hashes of the OpenWrt 24.10.8 x86-64 kernel and root filesystem. It repacks the filesystem with a smaller inode table on a 48 MiB ext4 disk. QEMU loads the kernel separately and supplies 128 MiB of RAM. This measures a constrained writable disk, not a physical 48 MiB flash layout.
+
+The persistent guest lives under `.work/small-router/`. LuCI listens at `http://127.0.0.1:18110/` and SSH is available with `ssh -i .work/small-router/key -p 22260 root@127.0.0.1`. Set a lab password before using LuCI on a shared machine. Use `poweroff` inside the guest to stop it. Running the script again reuses the same disk.
+
+- The public installer installed v0.3.0 and its dependencies. The wizard selected Popular UPX automatically. The guest had about 15.5 MiB free before core installation and 3.3 MiB afterwards.
+- In a second guest with the same disk and RAM limits, the previous installer rejected Full UPX with 3.3 MiB free. RAM staging allowed switching to Full. A local package upgrade with 2.4 MiB free initially failed the opkg size check. Moving the bundled archive to RAM allowed opkg to complete the upgrade. The profile, core, secret and bundle digests were unchanged.
+- The initial Full UPX test exhausted memory during startup with the rollback copy and dashboard both in RAM. Deferring the dashboard allowed the replacement to complete. Unit tests cover startup rollback and refusal with insufficient RAM.
+- The bridge lab used local HTTP provider fixtures and SOCKS5 endpoints with Full. HTTPS requests traversed two provider nodes, a provider node and a static node in both directions, and a three-hop path through nodes from two subscriptions and a static server. The tests included duplicate names across feeds, regular expression characters and a cold cache.
+- Updating the exit port redirected new requests to that port. Removing the exit produced REJECT. Restoring it brought back HTTP 200. This checks provider refresh and TCP routing. It does not establish a minimum for every router or test every protocol pair.
+
 ## LuCI v0.3.0
 
 We checked [the release](https://github.com/daniil5uvorov/concord-clash/releases/tag/v0.3.0) against its SHA-256 manifest, including 16 IPKs and 16 APKs. We verified the [signed feed](https://github.com/daniil5uvorov/concord-clash/tree/e8f086f62c19d63eb9535171f2e5957fd41eb7b1) and upgraded from 0.2.1-r1 to 0.3.0-r1 using **Update app** on two virtual routers. Both kept the running core PID and identical profile, mode, bundle selection and dashboard secret digests.

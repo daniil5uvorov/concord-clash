@@ -24,7 +24,7 @@ After **Install server**, open the generated ports at your hosting provider. Sel
 
 ## Servers and bridges
 
-Add named hosts under **Servers**, then choose the dialer and exit. [Use a saved bridge as the next dialer](server.md#servers-and-bridges) to build a longer route. Select the screenshot for the mobile layout.
+Under **Servers**, add named hosts or [subscription feeds](server.md#subscription-nodes), then choose the dialer and exit. [Use a saved bridge as the next dialer](server.md#servers-and-bridges) to build a longer route. Select the screenshot for the mobile layout.
 
 [![Servers and bridges](servers.png)](servers-mobile.png)
 

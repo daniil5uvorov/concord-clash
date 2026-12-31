@@ -97,3 +97,49 @@ restore_core
         self.assertEqual((self.root/'concord').read_bytes(), b'core')
         self.assertEqual((self.root/'build').read_text(),'popular raw\n')
         self.assertEqual((self.root/'core.version').read_text(),'v0.1.3 '+self.sha+'\n')
+
+    def test_signature_mismatch_retries_a_fresh_pair(self):
+        manifest='concord-clash-updates-v1 0.4.0-r1 '+self.sha+'\n'+self.catalog
+        (self.root/'signed').write_text(manifest)
+        result=subprocess.run(['sh','-ec',self.src+'''
+work=$PWD
+base=$PWD
+fail() { echo "$*" >&2; exit 1; }
+download_update() {
+    echo "$1" >> requests
+    case "$1" in
+        opkg/updates) echo stale >"$2" ;;
+        *) cp signed "$2" ;;
+    esac
+}
+usign() { cmp -s updates updates.sig; }
+fetch_updates
+'''], cwd=self.root, capture_output=True,text=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+        requests=(self.root/'requests').read_text().splitlines()
+        self.assertEqual(len(requests),4)
+        self.assertEqual(requests[2].split('?')[1],requests[3].split('?')[1])
+        self.assertEqual((self.root/'catalog').read_text(),self.catalog)
+
+    def test_tight_flash_keeps_dashboard_on_failed_opkg_upgrade(self):
+        (self.root/'ui.tar.gz').write_text('previous dashboard')
+        result=subprocess.run(['sh','-ec',self.src+'''
+base=$PWD
+work=$PWD
+package=test
+core=$base/concord
+current_core=""
+next_app=1.0.0-r1
+ipk_sha=$(sha256sum concord | cut -d' ' -f1)
+note() { :; }
+download_update() { cp concord "$2"; }
+free_kb() { echo 2400; }
+compact_ui() { return 1; }
+opkg() { test ! -f ui.tar.gz && touch attempted; return 1; }
+fail() { echo "$*" >&2; exit 1; }
+update_app
+'''], cwd=self.root, capture_output=True,text=True)
+        self.assertNotEqual(result.returncode,0)
+        self.assertTrue((self.root/'attempted').exists(), result.stderr)
+        self.assertEqual((self.root/'ui.tar.gz').read_text(),'previous dashboard')
+        self.assertEqual((self.root/'concord').read_bytes(),b'core')

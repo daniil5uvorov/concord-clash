@@ -12,6 +12,14 @@ assert.ok(subscription('https://x.net/a?x=1&b=2').includes('https://x.net/a?x=1&
 assert.match(subscription('https://x.net/proxies'),/^    proxy: DIRECT$/m);
 const {coreChoice}=Function(js.split('return view.extend')[0]+'\nreturn {coreChoice}')();
 const list = fs.readFileSync('luci-app-concord-clash/rootfs/opt/concord-clash/catalog','utf8');
+{
+    const flash=3500, tmp={reclaim:12500,ram:35000};
+    assert.equal(coreChoice(list,'x86_64','popular',flash,null,tmp).staged,true);
+    assert.equal(coreChoice(list,'x86_64','popular',flash,null,tmp).packing,'upx');
+    assert.equal(coreChoice(list,'x86_64','popular',flash,null,tmp).missing,0);
+    assert(coreChoice(list,'x86_64','popular',flash,null,{...tmp,ram:5000}).missing>0);
+    assert(coreChoice(list,'x86_64','full',flash,'raw',tmp).missing>0);
+}
 for (const arch of ['aarch64','x86_64','armv7','i686']) {
     const both = ['aarch64','x86_64'].includes(arch);
     for (const id of ['popular','extended','full']) {
@@ -287,4 +295,59 @@ assert.equal(english.profileModel(customNames).fallback,'Москва');
     const migrated=routes(legacy).add('Москва',ru,0);
     assert.equal(routes(migrated.text).servers.length,2);
     assert.equal(CCYaml.parse(migrated.text).proxies[0].name,'VPS-anytls');
+    // Provider names are scoped, escaped and selected exactly, even after a refresh.
+    const live={subscription:{proxies:[{name:'Entry [A].*',type:'Socks5'},{name:'Exit, B/🇩🇪',type:'Socks5'}]},
+        second:{proxies:[{name:'Entry [A].*',type:'Socks5'}]}};
+    const subProfile=subscription('https://x.net/proxies?token=ABC');
+    const connected=routes(subProfile).add('Germany',de,0);
+    const withSub=(text,feeds=live)=>routes(text,undefined,feeds);
+    const mixed=withSub(connected.text);
+    assert.equal(mixed.members.length,2);
+    const [entry,exit]=mixed.members.map(n=>n.name);
+    const intoVps=mixed.bridge(entry,connected.target);
+    const fromVps=withSub(intoVps.text).bridge(connected.target,exit);
+    const between=withSub(fromVps.text).bridge(entry,exit);
+    const conf=CCYaml.parse(between.text);
+    const find=name=>conf['proxy-groups'].find(g=>g.name===name);
+    const dial=find(conf.proxies.find(p=>p.name===intoVps.target)['dialer-proxy']);
+    assert.equal(dial['empty-fallback'],'REJECT');
+    assert.deepEqual(dial.use,['subscription']);
+    assert.equal(new RegExp(dial.filter).test('Entry [A].*'),true);
+    assert.equal(new RegExp(dial.filter).test('Entry Axx'),false);
+    assert.equal(find(between.target)['empty-fallback'],'REJECT');
+    const mirror=conf['proxy-providers'][find(between.target).use[0]];
+    assert.equal(mirror.type,'file');
+    assert.equal(mirror.path,conf['proxy-providers'].subscription.path);
+    assert.equal(mirror.override['dialer-proxy'],find(conf.proxies.find(p=>p.name===intoVps.target)['dialer-proxy']).name);
+    assert.equal(between.text.split('token=ABC').length,2);
+    assert(!between.target.includes(','));
+    assert(profileModel(between.text).targets.includes(between.target));
+    assert.equal(withSub(between.text).use(between.target).target,between.target);
+    assert.throws(()=>withSub(between.text).bridge(between.target,entry));
+    assert.throws(()=>withSub(between.text,{}).bridge(entry,connected.target));
+    const more={...live,subscription:{proxies:[...live.subscription.proxies,{name:'Another'}]}};
+    const extended=withSub(between.text,more);
+    const parallel=extended.bridge(entry,extended.members[2].name);
+    const split=CCYaml.parse(parallel.text);
+    assert.deepEqual(split['proxy-groups'].find(g=>g.name===parallel.target).use,find(between.target).use);
+    const cleaned=withSub(parallel.text,more).removeBridge(between.target);
+    assert.equal(withSub(cleaned.text,more).bridges.length,3);
+    assert(CCYaml.parse(cleaned.text)['proxy-providers'][find(between.target).use[0]]);
+    const gone=withSub(between.text,{}).removeBridge(between.target);
+    assert(!CCYaml.parse(gone.text)['proxy-providers'][find(between.target).use[0]]);
+    const clean=withSub(withSub(gone.text).removeBridge(intoVps.target).text).removeBridge(fromVps.target);
+    assert.equal(CCYaml.parse(clean.text)['proxy-groups'].length,2);
+    assert.equal(withSub(clean.text).bridges.length,0);
+    const second=routes(connected.text).attach('second','https://x.net/b');
+    const scoped=withSub(second.text);
+    assert.equal(scoped.members.length,3);
+    const linked=scoped.bridge(entry,scoped.members[2].name);
+    assert.equal(withSub(linked.text).bridges.length,1);
+    assert.throws(()=>scoped.attach('second','https://x.net/c'));
+    assert.throws(()=>scoped.attach('unsafe','http://x.net/'));
+    assert.equal(profileModel(second.text).url,'https://x.net/proxies?token=ABC');
+    const addToVps=routes(germany.text).attach('subscription','https://x.net/b');
+    assert.equal(profileModel(addToVps.text).url,'https://x.net/b');
+    assert.equal(routes(addToVps.text).servers.length,1);
+    assert.equal(CCYaml.parse(addToVps.text).rules[0],'MATCH,Proxy');
 }

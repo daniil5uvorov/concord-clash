@@ -62,10 +62,21 @@ The updater uses public keys shipped with the application and verifies a signed 
 
 [Desktop controls](updates.png) · [Phone controls](updates-mobile.png) · [Verification](verification.md)
 
+### Small routers
+
+Use the universal package and choose **Popular** with automatic compression first. Check actual free space after installing the dependencies. Flash size alone cannot predict what fits. UPX saves storage and needs memory at startup.
+
+- The installer prefers a normal side-by-side replacement. Where flash is tight, it can reuse the space occupied by the old executable. It checks free RAM, temporary storage and a 1 MiB reserve on the destination. It verifies the download and validates the profile before replacing the core. It keeps a verified rollback copy in RAM during the switch.
+- Keep the router powered on. A RAM backup cannot survive power loss. If interrupted during replacement, check **Core** and reinstall the selected bundle if needed. If the running service has to stop for memory, connectivity through Concord will pause during the update. The router must be able to reach GitHub without the proxy.
+- With less than 4 MiB free, the opkg updater can temporarily move the packaged dashboard archive to RAM to satisfy the package manager's full-size check. The package manager still enforces its own space checks. This feature requires an installed v0.4.0 or later updater. For a first upgrade from an older app, free space if opkg refuses the update.
+- On devices reporting under 144 MiB of total RAM, the dashboard ships compressed and unpacks when opened from **Overview**. Open it again from LuCI after restarting the service. An app update can pause Concord to free RAM. For large feeds, many bridges or heavy traffic, allow more memory.
+
+See the [48 MiB disk and 128 MiB RAM VM](verification.md#small-router-lab) for measured results.
+
 ### If an update fails
 
 - **Connection or signature failure** — check the router clock, DNS and access to GitHub. A cached index can briefly lag a release. Retry later and keep signature checks enabled.
-- **Not enough space** — the new core needs room alongside the installed one plus a 1 MiB reserve. Free space or explicitly switch to UPX on the Core tab if supported.
+- **Not enough space** — check free flash and RAM. Switch to UPX on the Core tab if supported. The wizard blocks the operation if it cannot keep a rollback copy or leave 1 MiB free.
 - **Startup failure** — the installer checks the candidate profile before switching binaries. If the replacement fails its startup check, it restores the prior binary and attempts to start it. Review **Log** and verify service status.
 - **Partial update** — if the application upgraded but the core failed, the application stays upgraded. Reload LuCI and retry **Update core** after correcting the error. A package-manager failure may require repair from **System → Software**.
 - **Backup warning** — a leftover `bin/concord.keep` may be the only copy of a starter core after a power loss. Preserve it and `build.keep` before recovery. Do not delete the backup blindly.
