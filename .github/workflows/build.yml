@@ -32,6 +32,7 @@ jobs:
       - run: |
           python3 -m unittest discover tests
           node tests/ui.cjs
+          node tests/refresh.cjs
           sh tests/arch.sh
           sh tests/upgrade.sh
           sh tests/install.sh
@@ -100,7 +101,7 @@ jobs:
           (cd dist && sha256sum -c SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" --verify-tag \
             --title "Concord Clash $GITHUB_REF_NAME" \
-            --notes "Bridges compare IP addresses with IP addresses and DNS names with DNS names, ignoring ports. Settings preserve manual exceptions. The updater recovers the core on interrupted package installation and VPS setup checks the session deadline. Keep power and internet connected during updates. Low-memory recovery may download the previous core again. [Storage and updates](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/feed.md#small-routers). [VPS setup](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/server.md). [Screenshots](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/screenshots.md). [Install from the signed feed](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/feed.md). The universal package selects a core for your firmware and supports automatic or manual UPX selection. Architecture-specific packages include Popular UPX. Standalone APKs are unsigned. [Core releases](https://github.com/daniil5uvorov/concord-openwrt/releases)." dist/*
+            --notes "Inline proxy providers can be used at either end of a bridge. Concord Clash refreshes its own view after updates and retries interrupted reads without repeating the installation. Upgrading from an older version may still require a one-time browser reload. Keep power and internet connected during updates. Low-memory recovery may download the previous core again. [Storage and updates](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/feed.md#small-routers). [VPS setup](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/server.md). [Screenshots](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/screenshots.md). [Install from the signed feed](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/feed.md). The universal package selects a core for your firmware and supports automatic or manual UPX selection. Architecture-specific packages include Popular UPX. Standalone APKs are unsigned. [Core releases](https://github.com/daniil5uvorov/concord-openwrt/releases)." dist/*
       - name: Request signing on the protected main branch
         if: github.event_name == 'workflow_dispatch'
         env:

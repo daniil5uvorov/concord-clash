@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const js = fs.readFileSync('luci-app-concord-clash/rootfs/www/luci-static/resources/view/concord-clash/config.js','utf8');
-const { dashboard, subscription } = Function(js.split('return view.extend')[0] + '\nreturn {dashboard, subscription}')();
+const js = fs.readFileSync('luci-app-concord-clash/rootfs/www/luci-static/resources/view/concord-clash/app.js','utf8');
+const { dashboard, subscription } = Function(js.split('export default function createApp')[0] + '\nreturn {dashboard, subscription}')();
 const link = new URL(dashboard('192.168.1.1','secretABC'));
 assert.equal(link.pathname, '/ui/');
 assert.equal(link.search, '');
@@ -10,7 +10,7 @@ assert.throws(() => subscription('http://insecure.local'));
 assert.throws(() => subscription('https://x.net\nexternal-ui: /'));
 assert.ok(subscription('https://x.net/a?x=1&b=2').includes('https://x.net/a?x=1&b=2'));
 assert.match(subscription('https://x.net/proxies'),/^    proxy: DIRECT$/m);
-const {coreChoice}=Function(js.split('return view.extend')[0]+'\nreturn {coreChoice}')();
+const {coreChoice}=Function(js.split('export default function createApp')[0]+'\nreturn {coreChoice}')();
 const list = fs.readFileSync('luci-app-concord-clash/rootfs/opt/concord-clash/catalog','utf8');
 {
     const flash=3500, tmp={reclaim:12500,ram:35000};
@@ -51,7 +51,7 @@ assert.doesNotMatch(js,/builder\.tmp/);
 assert.match(js,/VLESS · REALITY · XHTTP/);
 
 const CCYaml = Function(fs.readFileSync('luci-app-concord-clash/rootfs/www/luci-static/resources/view/concord-clash/yaml.js','utf8')+';return CCYaml')();
-const {profileModel, listLines} = Function('CCYaml',js.split('return view.extend')[0]+';return {profileModel,listLines}')(CCYaml);
+const {profileModel, listLines} = Function('CCYaml',js.split('export default function createApp')[0]+';return {profileModel,listLines}')(CCYaml);
 const original = subscription('https://x.net/proxies?token=ABC');
 const m = profileModel(original);
 assert.equal(m.fallback,'Proxy');
@@ -160,7 +160,7 @@ assert.equal(plain.dns.enable,false);
 assert.equal(plain.tun.enable,false);
 assert.ok(!plain['proxy-providers'].subscription.header['x-hwid']);
 
-const langModule=Function('globalThis','localStorage','CCYaml',js.split('return view.extend')[0]+';return {locale,serviceText,subscription,profileModel}');
+const langModule=Function('globalThis','localStorage','CCYaml',js.split('export default function createApp')[0]+';return {locale,serviceText,subscription,profileModel}');
 const localized=(lang,saved)=>langModule({document:{documentElement:{lang}}},{getItem:()=>saved},CCYaml);
 assert.equal(localized('ru-RU').locale,'ru');
 assert.equal(localized('fr').locale,'en');
@@ -233,6 +233,40 @@ assert.equal(english.profileModel(customNames).fallback,'Москва');
     const api={};
     Function('window','CCYaml',code)(api,CCYaml);
     const routes=api.CCRoutes;
+    (async()=>{
+        // Concord lists inline nodes in /proxies, outside /providers/proxies.
+        const yaml=CCYaml.stringify({'proxy-providers':{
+            East:{type:'inline',override:{'additional-prefix':'Lab '},payload:[
+                {name:'A',server:'192.0.2.1',type:'vless',password:'hidden'},
+                {name:'B',server:'192.0.2.2',type:'vless'},
+                {name:'Dropped',server:'192.0.2.3',type:'ssh'}]},
+            West:{type:'inline',payload:[{name:'Backup',server:'192.0.2.1',type:'vless'}]},
+            'cc-hop-1':{type:'inline',payload:[{name:'Copy',server:'192.0.2.4'}]}}
+        });
+        let reads=0;
+        const actual=await api.CCProviderHosts(yaml,{default:{proxies:[]}},()=>assert.fail(),async()=>{
+            reads++;
+            return {'Lab A':{type:'Vless','provider-name':'East'},'Lab B':{type:'Vless','provider-name':'East'},
+                Backup:{type:'Vless','provider-name':'West'},Copy:{type:'Vless','provider-name':'cc-hop-1'}};
+        });
+        const current=routes(yaml,undefined,actual);
+        assert.deepEqual(current.entries,['East · Lab A','East · Lab B','West · Backup']);
+        assert.deepEqual(current.exits('East · Lab A'),['East · Lab B']);
+        assert.equal(reads,1);
+        assert(!JSON.stringify(actual).includes('hidden'));
+        const built=current.bridge('West · Backup','East · Lab B');
+        const parsed=CCYaml.parse(built.text);
+        assert.equal(parsed['proxy-providers']['cc-hop-2'].override['dialer-proxy'],'cc-via-1');
+        assert.equal(parsed['proxy-providers']['cc-hop-2'].type,'inline');
+        assert.equal((built.text.match(/password: hidden/g)||[]).length,1);
+        assert.equal(parsed['proxy-providers']['cc-hop-2'].payload,parsed['proxy-providers'].East.payload);
+        const changed=CCYaml.parse(built.text.replace('192.0.2.2','192.0.2.9'));
+        assert.equal(changed['proxy-providers']['cc-hop-2'].payload[1].server,'192.0.2.9');
+        const reopened=routes(built.text,undefined,actual);
+        assert(reopened.active.has(built.target));
+        assert(!reopened.exits(built.target).length);
+        assert(!CCYaml.parse(reopened.removeBridge(built.target).text)['proxy-providers']['cc-hop-2']);
+    })().catch(err=>{console.error(err);process.exitCode=1;});
     (async()=>{
         const source=CCYaml.stringify({'proxy-providers':{
             one:{type:'http',path:'./providers/cc-one.yaml',override:{'additional-prefix':'Main '}},

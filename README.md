@@ -46,13 +46,13 @@ For example, use **Germany** as the default exit and send selected domains throu
 
 ![Three servers with direct access, two bridges and a longer route in LuCI](docs/servers.png)
 
-The picker compares server addresses across subscriptions and your own hosts. It compares IPs with IPs and domain names with domain names, ignoring ports and protocols. No DNS lookups are needed. Subscription nodes are identified by their provider and exact name. Changes to ports, addresses and credentials follow the feed. A removed node blocks the affected route after a successful refresh. [How to use subscription bridges](docs/server.md#subscription-nodes).
+Use local servers, subscriptions or inline YAML providers at either end of a bridge. It compares IPs with IPs and domain names with domain names, ignoring ports and protocols. No DNS lookups are needed. Subscription nodes are identified by their provider and exact name. Changes to ports, addresses and credentials follow the feed. A removed node blocks the affected route after a successful refresh. [How to use subscription bridges](docs/server.md#subscription-nodes).
 
 [![Two subscription nodes with their distinct server addresses in LuCI](docs/subscription-bridges.png)](docs/subscription-bridges-mobile.png)
 
 ## Update from LuCI
 
-From v0.1.9, open **Services → Concord Clash → Overview → Updates**. Select **Update all** to check and install available versions in one action. **Update app** and **Update core** work separately. **Check for updates** previews the versions without installing anything. Save your edits first. A running core briefly restarts when its binary changes.
+From v0.1.9, open **Services → Concord Clash → Overview → Updates**. Select **Update all** to check and install available versions in one action. **Update app** and **Update core** work separately. **Check for updates** previews the versions without installing anything. Save your edits first. A running core briefly restarts when its binary changes. Starting with v0.4.4, the app refreshes its view within LuCI. **Reopen** retries a failed refresh without repeating the installation.
 
 On v0.1.8 or earlier, install the new universal package once from **System → Software** or **System → Packages** using the [signed feed](docs/feed.md#first-run-and-updates). Reload LuCI after the upgrade. [See the update controls](docs/updates.png).
 

@@ -15,8 +15,26 @@ function serverKey(address) {
 
 // The controller lists current names but omits their host. Match by exact
 // name, never by order. Discard all other cached fields after parsing.
-window.CCProviderHosts=async function(source,live,readCache) {
+window.CCProviderHosts=async function(source,live,readCache,readProxies) {
     const providers=CCYaml.parse(source,{maxAliasCount:100})?.['proxy-providers']||{};
+    // Concord omits inline providers from its updatable inventory. Only use
+    // names exposed by the running core, including its filters and overrides.
+    const missing=new Set(Object.keys(providers).filter(feed=>providers[feed]?.type==='inline' &&
+        !/^cc-hop-\d+$/.test(feed) && !live[feed]?.proxies?.length));
+    if (missing.size && readProxies) {
+        try {
+            const all=await readProxies();
+            const groups=new Map();
+            for (const [name,node] of Object.entries(all)) {
+                const feed=node?.['provider-name'];
+                if (!missing.has(feed)) continue;
+                if (!groups.has(feed)) groups.set(feed,[]);
+                groups.get(feed).push({name,type:node.type});
+            }
+            for (const [feed,proxies] of groups)
+                Object.defineProperty(live,feed,{value:{proxies},enumerable:true,configurable:true});
+        } catch (_) { /* Keep file and HTTP providers usable if this read fails. */ }
+    }
     for (const [feed,provider] of Object.entries(providers)) {
         const nodes=live[feed]?.proxies;
         if (!Array.isArray(nodes)||!nodes.length||/^cc-hop-\d+$/.test(feed)) continue;
@@ -266,7 +284,12 @@ window.CCRoutes=function(source,tr=(en)=>en,live={},edit=false) {
         const mirror={type:'file',override};
         if (source.type==='inline') {
             mirror.type='inline';
-            mirror.payload=source.payload;
+            // Keep credentials and address edits in one place. Share the
+            // original sequence, even if it is already a YAML alias.
+            let payload=doc.getIn(['proxy-providers',last.feed,'payload']);
+            if (CCYaml.isAlias(payload)) payload=payload.resolve(doc);
+            if (!CCYaml.isSeq(payload)) invalid();
+            mirror.payload=doc.createAlias(payload);
         } else {
             mirror.path=source.path||'./providers/'+b.mirror+'-source.yaml';
             if (!source.path) {

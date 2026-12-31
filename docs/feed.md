@@ -56,6 +56,8 @@ Open **Services → Concord Clash → Overview → Updates**. During setup, expa
 | Update core | Downloads the matching architecture, bundle and compression format if the binary differs. A running service briefly restarts. A stopped service stays stopped. |
 | Update all | Checks both components, updates the application first, then replaces the core if needed. No separate check is required. |
 
+Starting with v0.4.4, a successful update keeps the LuCI session and navigation in place. The application opens the new view after it can read the router state again. If loading fails repeatedly, select **Reopen** to retry the view without running the installer again. When upgrading from an older version, the previous page still controls that first reload. If it stays blank, reload LuCI once and check the installed version.
+
 The core version is the release tag from [concord-openwrt](https://github.com/daniil5uvorov/concord-openwrt/releases). **Version unknown** means the installed bytes could not be matched to the local catalog or a recorded digest. Updating a managed bundle replaces a different binary with the signed catalog selection. Use **Core** to change the bundle or UPX preference. Before initial installation, install the core through the wizard.
 
 The updater uses public keys shipped with the application and verifies a signed release manifest. It verifies the IPK digest on opkg and the APK and index signatures on apk. The updater does not add system keys or edit repository settings. It contacts the publisher only on request. The system-wide feed described above also makes updates available in the OpenWrt package manager.

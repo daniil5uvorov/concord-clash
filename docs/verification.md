@@ -1,5 +1,11 @@
 # Verification
 
+## LuCI v0.4.4
+
+- The ARMv8 lab ran OpenWrt 25.12.2 with Full v0.1.3. We confirmed inline providers were absent from `/providers/proxies` and present in `/proxies` with their provider names. The English LuCI view created and tested a two-hop inline bridge. The Russian view reopened it and offered a third hop. Both layouts passed at 320, 390 and 1440 pixels.
+- A generated three-hop profile used two inline providers and a shared YAML payload. A request through the router’s local proxy returned HTTP 200 from example.org. Three loopback SOCKS servers recorded the expected connections in order. This isolates bridge routing from commercial subscription services.
+- The browser tests simulated successful update replies, then interrupted module loading. On ARMv8 one failed read recovered automatically. On the 32 MiB x86-64 setup guest four interrupted reads produced **Reopen**. Both cases issued one installation request and kept the same LuCI document. The unit test also covers a temporary RPC failure.
+
 ## LuCI v0.4.3 code review
 
 The review covered the application code in this repository. It included the LuCI views, YAML and list handling, proxy providers and bridges, rpcd permissions, service and firewall scripts, core installation and recovery, SSH setup, the VPS installer, package creation, signed feeds and GitHub workflows. It did not cover the upstream Concord source, its separate build repository, OpenWrt internals or the internals of Ace, the YAML library and MetaCubeXD. This is a maintainer review, with no independent security certification.
