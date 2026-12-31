@@ -6,6 +6,20 @@
 - A generated three-hop profile used two inline providers and a shared YAML payload. A request through the router’s local proxy returned HTTP 200 from example.org. Three loopback SOCKS servers recorded the expected connections in order. This isolates bridge routing from commercial subscription services.
 - The browser tests simulated successful update replies, then interrupted module loading. On ARMv8 one failed read recovered automatically. On the 32 MiB x86-64 setup guest four interrupted reads produced **Reopen**. Both cases issued one installation request and kept the same LuCI document. The unit test also covers a temporary RPC failure.
 
+### Published v0.4.4 upgrades
+
+The [release](https://github.com/daniil5uvorov/concord-clash/releases/tag/v0.4.4) contains 16 APKs and 16 IPKs. We compared asset digests to the manifest and verified the [feed signature and catalog](https://github.com/daniil5uvorov/concord-clash/tree/b33c11f96999faca14ca7ff9b9ed7ae532b114e0). Each guest installed the public universal package from LuCI over 0.4.3-r1. For the two new-view tests, we loaded the candidate UI into the browser and restored the previous package files on disk before clicking **Update app**.
+
+| Guest | Browser at the time of the click | Document navigations | Free overlay after upgrade |
+| --- | --- | --- | --- |
+| 24.10.8 x86-64, Popular UPX, setup | New view | 0 | 1,940 KiB |
+| 24.10.8 x86-64, Popular UPX, running | Original 0.4.3 | 1 | 2,188 KiB |
+| 25.12.2 ARMv8, Full raw, running | New view | 0 | RAM filesystem |
+
+The two x86 guests used 32 MiB disks and 128 MiB RAM. Both configured guests retained the same profile, mode, dashboard secret, build selection and core hashes. Both returned HTTP 200 through the local proxy. The ARMv8 profile used an inline bridge as the default route. Both hops recorded the request after installation. No guest logged a kernel OOM kill.
+
+On a separate fresh ARM browser visit the LuCI shell failed to initialize once before the view could load. The retry and six subsequent reloads passed. The in-place update avoids reloading that shell. It cannot repair an independent failure to load LuCI itself.
+
 ## LuCI v0.4.3 code review
 
 The review covered the application code in this repository. It included the LuCI views, YAML and list handling, proxy providers and bridges, rpcd permissions, service and firewall scripts, core installation and recovery, SSH setup, the VPS installer, package creation, signed feeds and GitHub workflows. It did not cover the upstream Concord source, its separate build repository, OpenWrt internals or the internals of Ace, the YAML library and MetaCubeXD. This is a maintainer review, with no independent security certification.
