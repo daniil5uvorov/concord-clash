@@ -36,6 +36,7 @@ server_prepare() {
     rm -rf "$sd"
     rm -f "$home/server-input"
     mkdir -m 700 "$sd"
+    trap 'rm -rf "$sd"' EXIT
     token=$(hexdump -n 16 -e '16/1 "%02x"' /dev/urandom)
     printf '%s\n' "$token" >"$sd/id"
     echo "$user" >"$sd/user"
@@ -67,10 +68,23 @@ server_prepare() {
             sleep "$remaining"
         done
     ) 9>&- </dev/null >/dev/null 2>&1 &
+    trap - EXIT
+}
+# The timer may be waiting on the LuCI lock. Check the deadline under the lock too.
+server_valid() {
+    [ -s "$sd/id" ] && [ "$(cat "$sd/id")" = "$1" ] && [ -s "$sd/expires" ] &&
+        awk -v end="$(cat "$sd/expires")" 'NR==1 {ok=(end ~ /^[0-9]+$/ && end+0>int($1))} END {exit !ok}' /proc/uptime
 }
 server_deploy() {
     local token="$1" auth="$2" domain="$3" bundle="$4" sport host catfile rc
-    [ -f "$sd/id" ] && [ "$(cat "$sd/id")" = "$token" ] || fail CC_EXPIRED
+    if [ "$auth" != temporary ]; then
+        # A stale tab must never consume the credential of a newer session.
+        [ -s "$home/server-input" ] || fail CC_AUTH
+        [ "$(jsonfilter -i "$home/server-input" -e '@.token')" = "$token" ] || fail CC_EXPIRED
+        mv "$home/server-input" "$home/server-pending" || fail CC_AUTH
+        trap 'rm -f "$home/server-pending"' EXIT
+    fi
+    server_valid "$token" || fail CC_EXPIRED
     [ ! -s "$sd/done" ] || fail CC_EXPIRED
     local user command
     user=$(cat "$sd/user")
@@ -94,7 +108,7 @@ server_deploy() {
         }' "$catfile" >"$sd/script" || fail CC_BUNDLE
     cat "$base/bin/server.py" >>"$sd/script"
     if [ "$auth" != temporary ]; then
-        mv "$home/server-input" "$sd/input" || fail CC_AUTH
+        mv "$home/server-pending" "$sd/input" || fail CC_AUTH
         trap 'rm -f "$sd/input" "$sd/credential" "$sd/key" "$sd/ask"' EXIT
         [ "$(jsonfilter -i "$sd/input" -e '@.token')" = "$token" ] || fail CC_EXPIRED
         jsonfilter -i "$sd/input" -e '@.value' >"$sd/credential"

@@ -72,3 +72,31 @@ class ServerTest(unittest.TestCase):
             with patch('secrets.randbelow', side_effect=[10000, start-1024, 17000, 21000]):
                 ports = self.api['plan']('popular')
                 self.assertEqual(ports[1][1], 18024)
+
+
+class SshSessionTest(unittest.TestCase):
+    def test_session_deadline_and_cleanup(self):
+        import subprocess
+        source=Path('luci-app-concord-clash/rootfs/opt/concord-clash/bin/server').read_text()
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            sd=root/'server'
+            sd.mkdir()
+            (sd/'id').write_text('active')
+            (root/'uptime').write_text('100.90 10.00\n')
+            def run(script):
+                return subprocess.run(['sh','-ec','home=$PWD\n'+source.replace('/proc/uptime','uptime')+'''
+fail() { echo "$1"; exit 1; }
+jsonfilter() { cat "$2"; }
+''' +script],cwd=root,capture_output=True,text=True)
+            for expiry in ['101','100','99','','malformed']:
+                (sd/'expires').write_text(expiry+'\n')
+                self.assertEqual(run('server_valid active').returncode==0,expiry=='101')
+                self.assertNotEqual(run('server_valid stale').returncode,0)
+            (sd/'expires').write_text('100\n')
+            secret=root/'server-input'
+            secret.write_text('active')
+            self.assertEqual(run('server_deploy stale password example.org popular').stdout.strip(),'CC_EXPIRED')
+            self.assertTrue(secret.exists())
+            self.assertEqual(run('server_deploy active password example.org popular').stdout.strip(),'CC_EXPIRED')
+            self.assertFalse(secret.exists())

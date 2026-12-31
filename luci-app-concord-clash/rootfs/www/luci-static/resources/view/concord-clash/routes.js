@@ -3,14 +3,13 @@
 // Protocol, port, display name and subscription are not host identities.
 function serverKey(address) {
     if (typeof address!=='string') return '';
-    const raw=address.trim().toLowerCase().replace(/\.$/,'');
-    if (!raw || /[\s/@?#\\]/.test(raw)) return '';
+    // Strip an explicit port only on a name, IPv4 or bracketed IPv6.
+    const host=address.trim().toLowerCase().replace(/^(\[[^\]]+\]|[^:]+):\d+$/,'$1').replace(/\.$/,'');
+    if (!host || /[\s/@?#\\]/.test(host)) return '';
+    // Never pass names to URL. It can turn numeric labels into IPv4.
+    if (!host.includes(':')) return /[\[\]]/.test(host)?'':host;
     try {
-        const url=new URL('http://'+(raw.includes(':')&&!raw.startsWith('[')?'['+raw+']':raw));
-        const host=url.hostname;
-        // The VPS wizard also uses IP-derived sslip.io names.
-        const alias=host.match(/(?:^|\.)(\d{1,3}[.-]\d{1,3}[.-]\d{1,3}[.-]\d{1,3})\.sslip\.io$/);
-        return alias ? new URL('http://'+alias[1].replaceAll('-','.')).hostname : host;
+        return new URL('http://'+(host.startsWith('[')?host:'['+host+']')).hostname;
     } catch (_) { return ''; }
 }
 
@@ -174,10 +173,11 @@ window.CCRoutes=function(source,tr=(en)=>en,live={},edit=false) {
     function checkLabel(label,host) {
         if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,62}$/u.test(label))
             fail('Use up to 63 letters, digits, spaces, dots, hyphens or underscores.','До 63 букв, цифр, пробелов, точек, дефисов или подчёркиваний.');
-        const same=servers.find(s=>s.label===label&&s.names.every(n=>byName.get(n).server.toLowerCase()===host.toLowerCase()));
+        const key=serverKey(host);
+        const same=servers.find(s=>s.label===label&&s.names.every(n=>hosts.get(n)===key));
         if (same) return same;
         if (servers.some(s=>s.label.toLowerCase()===label.toLowerCase()||
-            s.names.some(n=>byName.get(n).server.toLowerCase()===host.toLowerCase())))
+            s.names.some(n=>hosts.get(n)===key)))
             fail('This server or name is already in the profile.','Сервер или имя уже есть в профиле.');
     }
     function add(label,items,primary) {

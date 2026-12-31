@@ -1,5 +1,17 @@
 # Verification
 
+## LuCI v0.4.3 code review
+
+The review covered the application code in this repository. It included the LuCI views, YAML and list handling, proxy providers and bridges, rpcd permissions, service and firewall scripts, core installation and recovery, SSH setup, the VPS installer, package creation, signed feeds and GitHub workflows. It did not cover the upstream Concord source, its separate build repository, OpenWrt internals or the internals of Ace, the YAML library and MetaCubeXD. This is a maintainer review, with no independent security certification.
+
+- Bridge selection compares IPs with IPs and names with names across local and subscription nodes. Tests cover ports, DNS case and trailing dots, IPv6 spellings, distinct aliases, numeric labels and repeated hops.
+- Changing the log level or a list target used to move managed lists and QUIC blocking above manual exceptions. Regression tests check that existing rule positions survive both edits.
+- The SSH helper now checks the monotonic session deadline during deployment and result retrieval even if cleanup is delayed. Tests cover malformed and expired deadlines and credentials from another tab.
+- The updater now restores its own core backup on a handled interruption and leaves pre-existing recovery files alone. This cannot guarantee recovery after power loss or an uncatchable process kill.
+- A clean build of the dashboard matched the contents of all 138 bundled files. Extraction now rejects broken archives and removes incomplete output.
+
+We ran the Python suite on macOS and Linux, the JavaScript model tests, architecture, installer and upgrade scripts, and workflow checks. We reviewed ShellCheck and Ruff diagnostics. BusyBox shell extensions and cross-file variables need manual interpretation. The SSH script supplies the Python installer’s `request` variable in a validated header. On an OpenWrt 24.10.8 guest we simulated a package manager exit after removing the core, an expired setup session and a damaged UI archive in a temporary directory. We checked recovery and cleanup without changing the installed service.
+
 ## LuCI v0.4.2
 
 We compared the [release](https://github.com/daniil5uvorov/concord-clash/releases/tag/v0.4.2) with the SHA-256 manifest, including 16 IPKs and 16 APKs. We checked the [feed signature and catalog](https://github.com/daniil5uvorov/concord-clash/tree/06eb7419ab2bfc0cb9d1de91afa4460f07a2cfba). Both guests ran the published packages.

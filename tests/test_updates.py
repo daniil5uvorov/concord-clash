@@ -143,3 +143,33 @@ update_app
         self.assertTrue((self.root/'attempted').exists(), result.stderr)
         self.assertEqual((self.root/'ui.tar.gz').read_text(),'previous dashboard')
         self.assertEqual((self.root/'concord').read_bytes(),b'core')
+
+    def test_interrupted_upgrade_restores_only_its_own_backup(self):
+        for already_exists in (False, True):
+            with self.subTest(already_exists=already_exists):
+                if already_exists:
+                    (self.root/'concord.keep').write_text('previous rescue')
+                result=subprocess.run(['sh','-ec',self.src+'''
+base=$PWD
+work=$PWD
+core=$base/concord
+package=test
+current_core=""
+next_app=1.0.0-r1
+ipk_sha=$(sha256sum concord | cut -d' ' -f1)
+note() { :; }
+download_update() { cp concord "$2"; }
+free_kb() { echo 6000; }
+compact_ui() { return 1; }
+opkg() { rm concord build; exit 23; }
+fail() { exit 1; }
+update_app
+'''], cwd=self.root, capture_output=True,text=True)
+                self.assertEqual(result.returncode,1 if already_exists else 23,result.stderr)
+                self.assertEqual((self.root/'concord').read_bytes(),b'core')
+                self.assertEqual((self.root/'build').read_text(),'popular raw\n')
+                self.assertFalse((self.root/'build.keep').exists())
+                if already_exists:
+                    self.assertEqual((self.root/'concord.keep').read_text(),'previous rescue')
+                else:
+                    self.assertFalse((self.root/'concord.keep').exists())

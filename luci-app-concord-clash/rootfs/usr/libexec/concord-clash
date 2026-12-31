@@ -221,7 +221,7 @@ apply() {
 # Overlayfs can defer freeing an unlinked executable. Never leave a partial
 # executable at the live path, including during recovery.
 copy_core() {
-    local src=$1 attempt
+    local src="$1" attempt
     for attempt in 1 2 3; do
         sync
         if cp -p "$src" "$core.new" && cmp -s "$src" "$core.new" &&
@@ -480,7 +480,8 @@ case "${1:-}" in
         # until the profile is applied, the session expires or a new one begins.
         exec 8>"$home/lock"
         if ! flock -n 8; then echo busy; exit 0; fi
-        [ -s "$home/server/done" ] && [ "$(cat "$home/server/id")" = "$2" ] || fail CC_EXPIRED
+        . "$base/bin/server"
+        server_valid "$2" && [ -s "$sd/done" ] || fail CC_EXPIRED
         cat "$home/server/done" ;;
     status) status ;;
     local-versions) . "$base/bin/updates"; local_versions ;;
@@ -532,7 +533,12 @@ case "${1:-}" in
         id=$(cat /sys/class/net/eth0/address 2>/dev/null | tr -d ':' | md5sum | cut -c1-14)
         model=$(tr -cd 'A-Za-z0-9 .()+_/-' </tmp/sysinfo/model | head -c 100)
         printf '{"id":"%s","model":"%s","version":"%s"}\n' "$id" "${model:-OpenWrt}" "$DISTRIB_RELEASE" ;;
-    interfaces) ls -1 /sys/class/net | grep -E '^[a-zA-Z0-9_.-]+$' | grep -vx lo || : ;;
+    interfaces)
+        for device in /sys/class/net/*; do
+            name=${device##*/}
+            case "$name" in lo|*[!a-zA-Z0-9_.-]*) continue ;; esac
+            printf '%s\n' "$name"
+        done ;;
     logs)
         logread -e concord-clash | grep -v 'dispatcher.uc:' | tail -20
         [ ! -s "$home/error" ] || tail -c 1024 "$home/error"

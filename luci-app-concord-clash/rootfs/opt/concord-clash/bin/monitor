@@ -42,6 +42,7 @@ while [ -s ready ]; do
     stream=$!
     wait "$stream" || :
     wait "$writer" || :
-    stream= writer=
+    stream=
+    writer=
     sleep 2
 done

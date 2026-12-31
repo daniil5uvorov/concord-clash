@@ -98,9 +98,13 @@ preserve_core() {
     # Old starter packages own both files. Switching to a universal package
     # can remove them even if the user has since selected a different build.
     [ -f "$core" ] || return 0
-    [ ! -e "$core.keep" ] || fail 'A previous core backup needs attention.'
+    [ ! -e "$core.keep" ] && [ ! -e "$base/build.keep" ] || fail 'A previous core backup needs attention.'
     cp "$base/build" "$base/build.keep"
-    ln "$core" "$core.keep" || fail 'Cannot preserve the installed core.'
+    if ! ln "$core" "$core.keep"; then
+        rm -f "$base/build.keep"
+        fail 'Cannot preserve the installed core.'
+    fi
+    preserved=1
     if [ -n "$current_core" ]; then
         echo "$current_core $(sha256sum "$core" | cut -d' ' -f1)" >"$base/core.version"
     fi
@@ -109,10 +113,12 @@ restore_core() {
     [ -f "$core.keep" ] || return 0
     if [ "$core" -ef "$core.keep" ]; then rm -f "$core.keep"; else mv -f "$core.keep" "$core"; fi
     mv -f "$base/build.keep" "$base/build"
+    preserved=0
 }
 finish_app() {
     local result=$?
     trap - EXIT INT TERM
+    if [ "$preserved" = 1 ]; then restore_core; fi
     if [ -f "$work/dashboard.keep" ]; then
         if [ ! -s "$base/ui.tar.gz" ]; then
             cp -p "$work/dashboard.keep" "$base/ui.tar.gz" &&
@@ -124,7 +130,10 @@ finish_app() {
     exit "$result"
 }
 update_app() (
-    local file rc=0 paused=0
+    local file rc=0
+    # EXIT also runs after the function has unwound on some shells.
+    paused=0
+    preserved=0
     trap finish_app EXIT
     trap 'exit 1' INT TERM
     if compact_ui && healthy; then

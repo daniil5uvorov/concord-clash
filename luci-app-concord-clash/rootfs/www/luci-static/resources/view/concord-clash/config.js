@@ -190,6 +190,9 @@ function profileModel(source,files=new Map(),lan='127.0.0.1',transport='lan') {
         if (!out.has('rules')) out.set('rules',out.createNode([]));
         const seq=out.get('rules');
         if (!CCYaml.isSeq(seq)) throw new Error(tr('Expand the rules alias in YAML before editing.','Для редактирования раскройте ссылку rules в YAML.'));
+        // Preserve manual exceptions unless the user changes list priority or membership.
+        const keepOrder=lists.length===originalLists.length && lists.every((l,i)=>
+            l.key===originalLists[i].key && l.enabled===originalLists[i].enabled);
         const priority=[], removed=new Set(), off=[], used=new Set();
         for (const {key,managed,filename} of originalLists) {
             if (managed && !lists.some(l=>l.key===key)) {
@@ -223,13 +226,13 @@ function profileModel(source,files=new Map(),lan='127.0.0.1',transport='lan') {
             } else if (l.text!==l.original) {
                 out.setIn(['rule-providers',key,'payload'],out.createNode(listLines(l.kind,l.text)));
             }
-            const suffix=(!own && l.index>=0) ? links.get(key)?.suffix : (l.kind==='ipcidr'?'no-resolve':'');
+            const suffix=((!own || keepOrder) && l.index>=0) ? links.get(l.key)?.suffix : (l.kind==='ipcidr'?'no-resolve':'');
             const rule=['RULE-SET',key,l.target,...(suffix?[suffix]:[])].join(',');
             if (!l.enabled) off.push([key,l.target]);
-            if (l.index>=0 && (!l.enabled || own)) removed.add(l.index);
+            if (l.index>=0 && (!l.enabled || (own && !keepOrder))) removed.add(l.index);
             if (!l.enabled) continue;
-            if (own || l.index<0) priority.push(rule);
-            else if (links.get(key).target!==l.target) seq.set(l.index,rule);
+            if ((own && !keepOrder) || l.index<0) priority.push(rule);
+            else if (key!==l.key || links.get(key).target!==l.target) seq.set(l.index,rule);
         }
         if (!m.fallback && fallbackIndex>=0) removed.add(fallbackIndex);
         if (m.fallback) {
@@ -237,8 +240,10 @@ function profileModel(source,files=new Map(),lan='127.0.0.1',transport='lan') {
             if (fallbackIndex<0) seq.add(rule);
             else if (rules[fallbackIndex]!==rule) seq.set(fallbackIndex,rule);
         }
-        if (rules.includes(quicRule)) removed.add(rules.indexOf(quicRule));
-        if (settings.quic) priority.unshift(quicRule);
+        if (!keepOrder || settings.quic!==initial.quic) {
+            if (initial.quic) removed.add(rules.indexOf(quicRule));
+            if (settings.quic) priority.unshift(quicRule);
+        }
         seq.items=[...priority.map(r=>out.createNode(r)),...seq.items.filter((_,i)=>!removed.has(i))];
         if (settings.level!==initial.level) out.set('log-level',settings.level);
         if (settings.sniff!==initial.sniff) out.setIn(['sniffer','enable'],settings.sniff);
@@ -1085,7 +1090,7 @@ return view.extend({
         async function serverRoutes(withMembers=false){
             if (dirty) throw new Error(tr('Save or discard your draft first.','Сначала сохраните или отмените изменения.'));
             if (!window.CCYaml) await loadScript('/luci-static/resources/view/concord-clash/yaml.js');
-            if (!window.CCRoutes) await loadScript('/luci-static/resources/view/concord-clash/routes.js?v=3');
+            if (!window.CCRoutes) await loadScript('/luci-static/resources/view/concord-clash/routes.js?v=4');
             let live={};
             if (withMembers&&info.running&&profile.includes('proxy-providers')) {
                 try {
@@ -1169,7 +1174,7 @@ return view.extend({
                 const link=E('input',{type:'password',autocomplete:'off',autocapitalize:'none',spellcheck:'false',inputmode:'url',placeholder:'https://…'});
                 const dataUrl=m?.url||'';
                 const custom=profile && !dataUrl;
-                if (custom&&!window.CCRoutes) await loadScript('/luci-static/resources/view/concord-clash/routes.js?v=3');
+                if (custom&&!window.CCRoutes) await loadScript('/luci-static/resources/view/concord-clash/routes.js?v=4');
                 if (version!==pageVersion) return;
                 link.value=pendingLink??dataUrl;
                 link.oninput=changed;

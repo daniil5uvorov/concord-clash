@@ -72,10 +72,13 @@ compact_ui() {
 }
 # During a RAM-backed upgrade, expand the dashboard after freeing the backup.
 unpack_dashboard() (
-    cd "$home"
+    cd "$home" || exit 1
     if ! sha256sum -c ui.sha >/dev/null 2>&1 || [ ! -s ui/index.html ]; then
         rm -rf ui
-        tar -xzof "$base/ui.tar.gz"
+        tar -xzof "$base/ui.tar.gz" && [ -s ui/index.html ] || {
+            rm -rf ui
+            exit 1
+        }
         sha256sum "$base/ui.tar.gz" >ui.sha
     fi
 )
