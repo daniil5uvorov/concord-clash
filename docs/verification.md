@@ -2,6 +2,8 @@
 
 ## LuCI v0.4.2
 
+We compared the [release](https://github.com/daniil5uvorov/concord-clash/releases/tag/v0.4.2) with the SHA-256 manifest, including 16 IPKs and 16 APKs. We checked the [feed signature and catalog](https://github.com/daniil5uvorov/concord-clash/tree/06eb7419ab2bfc0cb9d1de91afa4460f07a2cfba). Both guests ran the published packages.
+
 ### 32 MiB flash lab
 
 Run `sh tests/flash32.sh` with QEMU, Python 3, Docker, curl, shasum and OpenSSH. The script reuses `.work/mini/flash.img`. The OpenWrt 24.10.8 x86-64 guest has 128 MiB RAM and a 32 MiB virtual disk. It stores a partition table, kernel, stock SquashFS and writable ext4 overlay within that limit. QEMU boots the same kernel directly. This checks capacity and memory pressure, not physical flash wear, bad blocks or a specific router's bootloader.
@@ -12,6 +14,12 @@ Use [local LuCI](http://127.0.0.1:18112/) or `ssh -i .work/mini/key -p 22262 roo
 - The previous updater exhausted memory on a running Full reinstall. Its first recovery write ran before the filesystem released the old blocks. The lab copy was restored manually and verified before testing the fix.
 - With the patched helper, repeating the same install preserved the PID. Switching Full → Popular → Full preserved configuration hashes and HTTPS returned 200 after each change. Injecting a startup failure triggered a verified download of the old core. All five hashes matched after rollback and HTTPS returned 200.
 - A subscription with VLESS and Hysteria 2 on one IP offered no bridge in English or Russian. Two test subscriptions included three nodes on one address and one on another. Only the distinct exit appeared. The SOCKS5 fixture recorded both hops during the HTTPS check.
+
+**Published package tests**
+
+- We restored the original 0.4.1 files, verified their hashes, then clicked **Update app** with Full UPX running and 1,048 KiB free. Version 0.4.2 left 1,036 KiB free. The profile, mode, bundle, key and core hashes matched. The test bridge traversed both subscription nodes. All eight tabs passed in English and Russian at 320, 390, 600, 768 and 1280 pixels. MetaCubeXD returned HTTP 200. No additional OOM kills occurred during the upgrade or dashboard check. After a reboot the five hashes still matched, the service started automatically, both provider caches loaded and the exact bridge passed another HTTPS check.
+- A second guest used the same disk and RAM with 1,024 overlay inodes instead of 2,048, giving it 256 KiB more usable space. We installed 0.4.2 from scratch with Popular UPX. We then put the verified v0.1.1 Popular UPX binary and version record in place, started a direct test profile and clicked **Update core**. Free space grew from 192 KiB to 2,192 KiB. The v0.1.3 checksum and all profile hashes matched, HTTPS returned 200 and there were no OOM kills.
+- The second update succeeded because the new binary was smaller. A growing core still requires enough space for its final size and a 1 MiB reserve. Prefer Popular on a 32 MiB device. Full left very little room for package growth or user data.
 
 ## LuCI v0.4.1
 

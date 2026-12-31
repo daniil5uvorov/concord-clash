@@ -28,7 +28,7 @@ Under **Servers**, add named hosts or [subscription feeds](server.md#subscriptio
 
 [![Servers and bridges](servers.png)](servers-mobile.png)
 
-[![Two subscriptions and a three-hop bridge through a private VPS in LuCI](subscription-bridges.png)](subscription-bridges-mobile.png)
+[![Two subscription nodes with their distinct server addresses in LuCI](subscription-bridges.png)](subscription-bridges-mobile.png)
 
 ## Overview and updates
 

@@ -48,7 +48,7 @@ For example, use **Germany** as the default exit and send selected domains throu
 
 The picker compares server addresses across subscriptions and your own hosts. Different protocols or ports on one address count as a single hop. Subscription nodes are identified by their provider and exact name. Changes to ports, addresses and credentials follow the feed. A removed node blocks the affected route after a successful refresh. [How to use subscription bridges](docs/server.md#subscription-nodes).
 
-[![Two subscriptions and a three-hop bridge through a private VPS in LuCI](docs/subscription-bridges.png)](docs/subscription-bridges-mobile.png)
+[![Two subscription nodes with their distinct server addresses in LuCI](docs/subscription-bridges.png)](docs/subscription-bridges-mobile.png)
 
 ## Update from LuCI
 
